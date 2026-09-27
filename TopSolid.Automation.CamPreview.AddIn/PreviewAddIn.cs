@@ -19,14 +19,14 @@ using TopSolid.Kernel.TX.AddIns;
 
 namespace TopSolid.Automation.CamPreview
 {
-    // This service has no modification, document-opening, command-execution or file
-    // path input. Native access runs on the host UI thread, never the pipe worker.
+    // Native access runs on the host UI thread, never the pipe worker. Geometry
+    // changes require the Automation server's active, confirmed modification scope.
     [Guid("413735B9-A3A5-4B42-960B-694F95C74F66")]
     public sealed class PreviewAddIn : AddIn
     {
         public override string Name => "Studio CAM geometry preview";
         public override string Manufacturer => "Studio CAM";
-        public override string[] Description => new[] { "Read-only native face display geometry for Studio." };
+        public override string[] Description => new[] { "Native face preview and typed CAM parameter selection for Studio." };
         public override Guid[] RequiredAddIns => new Guid[0];
         private Control dispatcher;
         private CancellationTokenSource lifetime;
@@ -92,26 +92,37 @@ namespace TopSolid.Automation.CamPreview
         }
         private static JObject Read(JObject request)
         {
+            if (request["parameterAction"] != null) {
+                var result = CamParameterAccess.Handle(request); result["version"] = 1;
+                result["hostVersion"] = typeof(TopSolidHost).Assembly.GetName().Version.ToString(); return result;
+            }
             if ((int?)request["version"] != 1 || request.Properties().Any(p => p.Name != "version" && p.Name != "documentId" && p.Name != "faces") ||
                 request["faces"] is not JArray faces || faces.Count < 1 || faces.Count > 32) throw new ArgumentException("Invalid face preview batch.");
             var documentId = new DocumentId((string)request["documentId"]);
             var document = DocumentsHost.FindDocument(documentId);
             var modified = document.ModificationId; var dirty = document.IsDirty;
             var output = new JArray(); int triangles = 0; int vertices = 0;
-            foreach (JObject target in faces)
+            foreach (var token in faces)
             {
+                JObject target = null;
                 try {
-                if ((string)target["element"]?["documentId"] != documentId.PdmDocumentId) throw new ArgumentException("Foreign face.");
-                var label = target["label"];
+                if (token is not JObject faceTarget || faceTarget.Count != 2 || faceTarget["element"] is not JObject element || faceTarget["label"] is not JObject label ||
+                    element["documentId"]?.Type != JTokenType.String || element["id"]?.Type != JTokenType.Integer ||
+                    label["type"]?.Type != JTokenType.Integer || label["id"]?.Type != JTokenType.Integer ||
+                    label["moniker"] != null && label["moniker"]?.Type != JTokenType.String)
+                    throw new ArgumentException("Invalid native face identity.");
+                target = faceTarget;
+                if ((string)target["element"]["documentId"] != documentId.PdmDocumentId) throw new ArgumentException("Foreign face.");
+                var nativeFaceLabel = target["label"];
                 var id = new ElementItemId(new ElementId(documentId, (int)target["element"]["id"]),
-                    new ItemLabel((byte)label["type"], (int)label["id"], (string)label["moniker"] ?? "", (string)label["name"]));
+                    new ItemLabel((byte)nativeFaceLabel["type"], (int)nativeFaceLabel["id"], (string)nativeFaceLabel["moniker"] ?? "", (string)nativeFaceLabel["name"]));
                 var shape = ElementsHost.FindElement(id.ElementId).Geometry as Shape;
                 if (shape == null) throw new ArgumentException("Not a native shape.");
                 var definition = shape.IsOccurrence ? shape.DefinitionShape : shape;
                 if (definition == null || !definition.IsDisplayUpToDate) throw new InvalidOperationException("Refresh the native part display in TopSolid before analysis.");
-                var nativeLabel = new TopSolid.Kernel.TX.Items.ItemLabel((byte)label["type"], (int)label["id"],
-                    string.IsNullOrEmpty((string)label["moniker"]) ? TopSolid.Kernel.TX.Items.ItemMoniker.Empty :
-                    new TopSolid.Kernel.TX.Items.ItemMoniker(new TopSolid.Kernel.SX.CString((string)label["moniker"])), (string)label["name"]);
+                var nativeLabel = new TopSolid.Kernel.TX.Items.ItemLabel((byte)nativeFaceLabel["type"], (int)nativeFaceLabel["id"],
+                    string.IsNullOrEmpty((string)nativeFaceLabel["moniker"]) ? TopSolid.Kernel.TX.Items.ItemMoniker.Empty :
+                    new TopSolid.Kernel.TX.Items.ItemMoniker(new TopSolid.Kernel.SX.CString((string)nativeFaceLabel["moniker"])), (string)nativeFaceLabel["name"]);
                 var face = definition.SearchFace(nativeLabel);
                 if (face.IsEmpty || !face.Label.Equals(nativeLabel)) throw new InvalidOperationException("Native face no longer exists with the exact label.");
                 var display = face.DisplayItem;
@@ -136,7 +147,7 @@ namespace TopSolid.Automation.CamPreview
                 output.Add(new JObject { ["face"] = target.DeepClone(), ["positions"] = points, ["indices"] = indices,
                     ["coordinateSpace"] = "document", ["definitionToDocumentBasis"] = basis });
                 } catch (Exception ex) when (ex is ArgumentException || ex is InvalidOperationException) {
-                    output.Add(new JObject { ["face"] = target.DeepClone(), ["status"] = "unavailable", ["reason"] = ex.Message });
+                    output.Add(new JObject { ["face"] = target?.DeepClone(), ["status"] = "unavailable", ["reason"] = ex.Message });
                 }
             }
             if (document.ModificationId != modified || document.IsDirty != dirty) throw new InvalidOperationException("Document changed during read.");

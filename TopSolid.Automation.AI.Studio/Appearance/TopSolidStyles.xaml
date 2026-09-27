@@ -9,6 +9,9 @@
     <SolidColorBrush x:Key="TextBrush" Color="#000000"/>
     <SolidColorBrush x:Key="MutedTextBrush" Color="#62626C"/>
     <SolidColorBrush x:Key="AccentBrush" Color="#0078D7"/>
+    <SolidColorBrush x:Key="GpuVramBrush" Color="#006B9D"/>
+    <SolidColorBrush x:Key="GpuSharedBrush" Color="#A95700"/>
+    <SolidColorBrush x:Key="GpuLoadBrush" Color="#6546A8"/>
     <SolidColorBrush x:Key="AccentTextBrush" Color="White"/>
     <SolidColorBrush x:Key="HoverBrush" Color="#DDEBFC"/>
     <SolidColorBrush x:Key="TitleTopBrush" Color="#464650"/>
@@ -222,7 +225,7 @@
         <Setter Property="Padding" Value="8,6"/>
         <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBoxItem">
-            <Border x:Name="Frame" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter/></Border>
+            <Border x:Name="Frame" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"><ContentPresenter IsHitTestVisible="False"/></Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource ToolHoverGradientBrush}"/></Trigger>
                 <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource AccentBrush}"/><Setter Property="Foreground" Value="{DynamicResource AccentTextBrush}"/></Trigger>
@@ -238,6 +241,8 @@
         <Setter Property="MinHeight" Value="30"/>
         <Setter Property="VerticalContentAlignment" Value="Center"/>
         <Setter Property="ScrollViewer.CanContentScroll" Value="True"/>
+        <!-- Combo-box values are choices, not selectable document text. The attached behavior still allows explicitly editable model IDs to be typed. -->
+        <Setter Property="appearance:ControlChrome.SuppressTextSelection" Value="True"/>
         <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ComboBox">
             <Grid>
                 <ToggleButton x:Name="Toggle" Focusable="False" ClickMode="Press" IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
@@ -252,7 +257,9 @@
                     </ControlTemplate></ToggleButton.Template>
                 </ToggleButton>
                 <ContentPresenter x:Name="Selected" Margin="8,3,30,3" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" VerticalAlignment="Center"/>
-                <Image x:Name="SelectedIcon" Width="18" Height="18" Margin="8,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" IsHitTestVisible="False" Source="{Binding SelectedItem.IconUri, RelativeSource={RelativeSource TemplatedParent}}" Stretch="Uniform" />
+                <Border x:Name="SelectedIconPlate" Width="{Binding SelectedItem.IconSize, RelativeSource={RelativeSource TemplatedParent}}" Height="{Binding SelectedItem.IconSize, RelativeSource={RelativeSource TemplatedParent}}" Margin="7,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Center" CornerRadius="3" Padding="1" IsHitTestVisible="False" Background="{Binding SelectedItem.IconPlateBrush, RelativeSource={RelativeSource TemplatedParent}}">
+                    <Image x:Name="SelectedIcon" Source="{Binding SelectedItem.IconUri, RelativeSource={RelativeSource TemplatedParent}}" Stretch="Uniform" />
+                </Border>
                 <TextBox x:Name="PART_EditableTextBox" Visibility="Hidden" Margin="30,2,28,2" Padding="3" Background="Transparent" Foreground="{DynamicResource TextBrush}" BorderThickness="0" IsReadOnly="{TemplateBinding IsReadOnly}" VerticalContentAlignment="Center"/>
                 <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" Focusable="False" PopupAnimation="None">
                     <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}" MaxHeight="{TemplateBinding MaxDropDownHeight}">
@@ -340,6 +347,18 @@
             <ControlTemplate.Triggers>
                 <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource ToolHoverGradientBrush}"/><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource HoverBorderBrush}"/></Trigger>
                 <Trigger Property="IsSelected" Value="True"><Setter TargetName="Frame" Property="Background" Value="{DynamicResource SelectionGradientBrush}"/><Setter TargetName="Frame" Property="BorderBrush" Value="{DynamicResource SelectedBorderBrush}"/><Setter Property="Foreground" Value="{DynamicResource SelectionTextBrush}"/></Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate></Setter.Value></Setter>
+    </Style>
+    <Style x:Key="PdmBrowserCard" TargetType="ListBoxItem" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+        <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListBoxItem">
+            <Border x:Name="CardFrame" Padding="{TemplateBinding Padding}" CornerRadius="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                <DockPanel><ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"/></DockPanel>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="CardFrame" Property="Background" Value="{DynamicResource ToolHoverGradientBrush}"/><Setter TargetName="CardFrame" Property="BorderBrush" Value="{DynamicResource HoverBorderBrush}"/></Trigger>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="CardFrame" Property="BorderBrush" Value="{DynamicResource SelectedBorderBrush}"/></Trigger>
+                <Trigger Property="IsSelected" Value="True"><Setter TargetName="CardFrame" Property="Background" Value="{DynamicResource SelectionGradientBrush}"/><Setter TargetName="CardFrame" Property="BorderBrush" Value="{DynamicResource SelectedBorderBrush}"/><Setter Property="Foreground" Value="{DynamicResource SelectionTextBrush}"/></Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate></Setter.Value></Setter>
     </Style>

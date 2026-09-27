@@ -18,13 +18,16 @@ namespace TopSolid.Automation.Mcp.Server.Tests
         {
             try
             {
+                if (args.Length == 1 && args[0] == "--cam-parameters") { CamParameters(); Console.WriteLine("PASS: " + checks + " CAM parameter and native picker contract checks. No TopSolid mutation."); return 0; }
+                if (args.Length == 1 && args[0] == "--api-reference") { AutomationReferenceWorkflow(); Console.WriteLine("PASS: " + checks + " Automation reference checks. No TopSolid connection."); return 0; }
                 if (args.Length == 1 && args[0] == "--connections") { Connections(); return 0; }
+                if (args.Length == 1 && args[0] == "--cam-colors") { CamColorPlans(); CamAutomationContracts(); Console.WriteLine("PASS: " + checks + " CAM color and automation checks."); return 0; }
                 if (args.Length == 1 && args[0] == "--version-support") { VersionSupport(); return 0; }
                 if (args.Length == 1 && args[0] == "--gateway-transport") { GatewayTransport(); return 0; }
                 if (args.Length == 1 && args[0] == "--probe-sketch-reads") return SketchReadProbe();
                 if (args.Length == 1 && args[0] == "--probe-cam-tools") return CamToolReadProbe();
                 Connections(); VersionSupport(); Confirmation(); Transactions(); Geometry(); SchemaAndCatalog(); WorkflowExpansion(); PagedNames(); BatchTools(); PdmDateSorting(); ObjectIdentityRules(); SketchPlans(); DocumentCreation(); Persistence(); SketchPrimitives(); SketchReliability(); ParameterEntities(); ModelingWorkflows(); CreationNaming(); CamParameters(); CamSimulationLifecycle(); GraphicPreview(); Licenses();
-                CamColorPlans(); CamAutomationContracts();
+                CamColorPlans(); CamAutomationContracts(); AutomationReferenceWorkflow();
                 Console.WriteLine("PASS: " + checks + " server checks. No TopSolid connection or CAD mutation was performed."); return 0;
             }
             catch (Exception e) { Console.Error.WriteLine(e); return 1; }
@@ -39,8 +42,12 @@ namespace TopSolid.Automation.Mcp.Server.Tests
             Func<int, JToken> name = id => { projected++; return new JObject { ["pdmObjectId"] = id, ["name"] = "Shared name" }; };
             var first = AutomationValues.Page(values, new JObject(), name, 100);
             Check(((JArray)first["items"]).Count == 100 && (bool)first["hasMore"] && projected == 100, "Default name page must resolve only 100 requested names");
+            Check((int)first["nextOffset"] == 100, "Paged results must provide the continuation offset promised by model context");
             var last = AutomationValues.Page(values, new JObject { ["offset"] = 100 }, name, 100);
             Check(((JArray)last["items"]).Count == 1 && !(bool)last["hasMore"] && projected == 101, "Name pagination lost or repeated rows");
+            Check(last["nextOffset"].Type == JTokenType.Null, "Final page must end continuation explicitly");
+            var beyond = AutomationValues.Page(values, new JObject { ["offset"] = 200 }, name, 100);
+            Check(!((JArray)beyond["items"]).Any() && beyond["nextOffset"].Type == JTokenType.Null && projected == 101, "Out-of-range paging must not project or repeat rows");
             Check((int)last["items"][0]["pdmObjectId"] == 100, "Duplicate friendly names must preserve separate IDs");
             Check(((JArray)AutomationValues.Page(values, new JObject { ["limit"] = 3 }, name, 100)["items"]).Count == 3, "Explicit page size must override the default");
             Check(((JArray)AutomationValues.Page(values, new JObject())["items"]).Count == 25, "Other tool page defaults changed");
@@ -101,9 +108,9 @@ namespace TopSolid.Automation.Mcp.Server.Tests
             using (var gateway = new AutomationGateway())
             {
                 var registry = new ToolRegistry(gateway); var list = registry.List();
-                Check(list.Count == 197, "Domain registration is incomplete");
+                Check(list.Count == 201, "Domain registration is incomplete");
                 Check(list.Select(t => (string)t["name"]).Distinct().Count() == list.Count, "Duplicate tool names");
-                Check(list.Count(t => !(bool)t["annotations"]["readOnlyHint"]) == 66, "Unexpected write capabilities");
+                Check(list.Count(t => !(bool)t["annotations"]["readOnlyHint"]) == 69, "Unexpected write capabilities");
                 foreach (var tool in list)
                 {
                     Check((bool)tool["inputSchema"]["additionalProperties"] == false, "Open argument object");
@@ -150,7 +157,8 @@ namespace TopSolid.Automation.Mcp.Server.Tests
                 var capabilities = registry.Call("topsolid_get_capabilities", new JObject());
                 Check(!(bool)capabilities["isError"] && capabilities.ToString().Contains("Cam/Operation"), "Capability categories missing");
                 Check(AutomationGateway.FormatVersion(720400107) == "7.20.400.107", "Incorrect TopSolid version decoding");
-                Check(typeof(TopSolidHost).Assembly.GetName().Version.ToString() == "7.20.400.107", "Stale SDK binary in test output");
+                var linkedSdk = typeof(AutomationGateway).Assembly.GetReferencedAssemblies().Single(a => a.Name == "TopSolid.Kernel.Automating").Version;
+                Check(linkedSdk.Major == 7 && linkedSdk.Minor == 20 && typeof(TopSolidHost).Assembly.GetName().Version.Equals(linkedSdk), "Loaded SDK must match the server's compiled 7.20 reference");
             }
         }
         private static void Geometry()

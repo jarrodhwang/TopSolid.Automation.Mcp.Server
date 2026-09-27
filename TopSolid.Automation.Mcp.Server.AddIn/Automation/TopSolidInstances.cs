@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Management;
 using System.Runtime.InteropServices;
+using System.Text;
 using TopSolid.Automation.Mcp.Contracts;
 
 namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
@@ -32,7 +33,12 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
                     try
                     {
                         if (process.SessionId != Process.GetCurrentProcess().SessionId) continue;
-                        var version = process.MainModule.FileVersionInfo;
+                        // MainModule can be denied when TopSolid is elevated. The limited
+                        // process query still permits us to identify the executable without
+                        // requiring Studio to run elevated as well.
+                        var executablePath = TryGetExecutablePath(process.Id);
+                        if (string.IsNullOrWhiteSpace(executablePath)) continue;
+                        var version = FileVersionInfo.GetVersionInfo(executablePath);
                         var pipeKnown = commands.TryGetValue(process.Id, out var command);
                         items.Add(new TopSolidInstanceInfo {
                             ProcessId = process.Id, StartTimeUtcTicks = process.StartTime.ToUniversalTime().Ticks,
@@ -44,6 +50,27 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
                     catch (Exception error) when (error is InvalidOperationException || error is System.ComponentModel.Win32Exception || error is ArgumentException) { }
                 }
             return items.OrderByDescending(i => i.Version, StringComparer.Ordinal).ThenBy(i => i.ProcessId).ToList();
+        }
+
+        private static string TryGetExecutablePath(int processId)
+        {
+            try
+            {
+                using (var process = Process.GetProcessById(processId))
+                    if (process.MainModule != null && !string.IsNullOrWhiteSpace(process.MainModule.FileName))
+                        return process.MainModule.FileName;
+            }
+            catch (Exception error) when (error is InvalidOperationException || error is System.ComponentModel.Win32Exception || error is ArgumentException) { }
+
+            var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+            if (handle == IntPtr.Zero) return "";
+            try
+            {
+                var buffer = new StringBuilder(1024);
+                var length = buffer.Capacity;
+                return QueryFullProcessImageName(handle, 0, buffer, ref length) ? buffer.ToString() : "";
+            }
+            finally { CloseHandle(handle); }
         }
 
         internal static string ParsePipe(string command)
@@ -62,5 +89,9 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
         }
         [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern IntPtr CommandLineToArgvW(string command, out int count);
         [DllImport("kernel32.dll")] private static extern IntPtr LocalFree(IntPtr memory);
+        private const uint ProcessQueryLimitedInformation = 0x1000;
+        [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inheritHandle, int processId);
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int length);
+        [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
     }
 }

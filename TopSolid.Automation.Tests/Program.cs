@@ -4,11 +4,18 @@ internal static class Program
 {
     private static async Task<int> Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == "--cam-parameters") { await CamWorkflowImprovementTests.Run(); await CamParameterEditingTests.Run(); Console.WriteLine("PASS CAM typed/composite editing, units, selection identity, confirmation and readback contracts."); return 0; }
+        if (args.Length == 1 && args[0] == "--context-routing") { await ContextRoutingTests.Run(); await ToolExposureTests.CatalogSelectionAndDispatch(); await CloudServiceTests.PresetRoutesAndGemini(); Console.WriteLine("PASS log context regression, AI tool discovery, Gemini continuations and bounded recovery."); return 0; }
+        if (args.Length == 1 && args[0] == "--context-routing-live") { await ContextRoutingTests.Live(); return 0; }
+        if (args.Length == 1 && args[0] == "--ai-previews") { await ToolPreviewRegressionTests.Run(); await ToolpathPreviewTests.Run(); Console.WriteLine("PASS AI-selected native previews."); return 0; }
+        if (args.Length == 1 && args[0] == "--crashpad") { await CrashpadTests.TerminatingExceptionIsPersistedWithoutUnsafeUi(); Console.WriteLine("PASS crashpad terminating-exception persistence and safe UI boundary."); return 0; }
+        if (args.Length == 1 && args[0] == "--crashpad-ui") { await CrashpadTests.UiExposesSaveAndSafeExitActions(); Console.WriteLine("PASS crashpad recovery dialog save-log and safe-exit actions."); return 0; }
         if (args.Length == 1 && args[0] == "--cam-automation") { await CamAutomationTests.Run(); Console.WriteLine("PASS CAM automation review, execution boundaries, persistence, and face mapping."); return 0; }
         if (args.Length == 1 && args[0] == "--cam-automation-ui") { UiShellTests.CamAutomationOnly = true; await UiShellTests.Run(); return 0; }
         if (args.Length == 1 && args[0] == "--cam-colors") { await CamColorTests.Run(); Console.WriteLine("PASS CAM color workflow and context modes."); return 0; }
         if (args.Length == 1 && args[0] == "--cam-colors-ui") { UiShellTests.CamColorsOnly=true; await UiShellTests.Run(); return 0; }
         if (args.Length == 1 && args[0] == "--cam-document-browse-ui") { UiShellTests.CamDocumentBrowseOnly = true; await UiShellTests.Run(); return 0; }
+        if (args.Length == 1 && args[0] == "--cam-document-browse") { await CamDocumentBrowseTests.Run(); await PdmBrowserTests.Run(); Console.WriteLine("PASS CAM/PDM scope continuity, 106 document icons and staged browse regression."); return 0; }
         if (args.Length == 3 && args[0] == "--cam-document-browse-live") { await CamDocumentBrowseTests.Live(args[1], args[2]); return 0; }
         if (args.Length == 2 && args[0] == "--cam-layers-gpu") { await CamLayersGpuTests.Run(args[1]); return 0; }
         if (args.Length == 4 && args[0] == "--live-toolpath-geometry") { await ToolpathGeometryLiveTests.Run(args[1], args[2], int.Parse(args[3])); return 0; }
@@ -99,17 +106,20 @@ internal static class Program
         if (approvedNativePlan != null && liveUiOllamaModel == null) throw new ArgumentException("An approved native test requires an explicitly selected live Ollama model.");
         var cases = new List<(string Name, Func<Task> Run)>
         {
+            ("Log context regression, AI tool choice and bounded provider recovery", ContextRoutingTests.Run),
             ("CAD/CAM context persistence and reviewed CAM color workflow", CamColorTests.Run),
             ("CAM automation process planning and execution", CamAutomationTests.Run),
             ("Cloud HTTP request -> MCP tool -> tool result -> final answer", ProviderTests.OpenAiToolLoop),
             ("Ollama HTTP request -> MCP tool -> tool result -> final answer", ProviderTests.OllamaToolLoop),
             ("Cloud and Ollama model discovery", ProviderTests.ModelDiscovery),
+            ("Cloud and Ollama AI inference probe", ProviderTests.InferenceProbe),
             ("Local and cloud model selector icon mapping preserves model IDs", ModelIconTests.Run),
             ("Cloud presets, Gemini endpoint, authentication and thought-signature replay", CloudServiceTests.PresetRoutesAndGemini),
             ("Anthropic Messages tool loop, parallel results, pagination and truncation", CloudServiceTests.AnthropicToolLoopAndPagination),
             ("Per-service encrypted credentials, model persistence and legacy migration", CloudServiceTests.ProfilePersistence),
             ("Malformed provider tool arguments do not reach MCP", ProviderTests.MalformedArgumentsNeverExecute),
             ("Provider failures, incomplete replies, duplicate IDs, cancellation", ProviderTests.ProviderErrorsAndCancellation),
+            ("Transient provider failures retry with bounded detail", ProviderTests.TransientProviderErrorsRetryAndPreserveDetail),
             ("Disconnected text chat, conversation history, clear", ChatTests.TextConversationAndClear),
             ("Unknown and malformed calls become model-visible errors", ChatTests.InvalidCallsAreReturnedToModel),
             ("Multiple tool calls, error results, visible traces", ChatTests.MultipleToolsAndToolFailure),
@@ -119,6 +129,7 @@ internal static class Program
             ("Excessive tool output becomes a bounded tool error", ChatTests.LargeToolOutputIsBounded),
             ("Duplicate tool IDs fail before any tool executes", ChatTests.DuplicateCallIdsAreRejectedBeforeDispatch),
             ("Persistent diagnostics and structured export redact credentials", DiagnosticLogTests.PersistentLogAndExportRedaction),
+            ("Terminating crash handler persists diagnostics without unsafe UI", CrashpadTests.TerminatingExceptionIsPersistedWithoutUnsafeUi),
             ("DPAPI settings roundtrip, no plaintext key, endpoint binding", SettingsTests.SecureRoundTrip),
             ("TopSolid targets, encrypted gateway tokens and invalid-target recovery", TopSolidConnectionTests.Settings),
             ("Endpoint validation and cloud credential transport safety", SettingsTests.EndpointSafety)
@@ -130,7 +141,9 @@ internal static class Program
         };
         cases.Add(("Sketch context migration, bounded repair and local latency metrics", SketchReliabilityTests.Run));
         cases.Add(("CAM selection dialogs, display names, pagination and failed-question recovery", CamSelectionTests.Run));
+        cases.Add(("Deterministic numbered CAM execute/refresh actions and list follow-up routing", CamOperationActionTests.Run));
         cases.Add(("Local CAM parameter editing, SI units, revision continuity and ordered tool groups", CamWorkflowImprovementTests.Run));
+        cases.Add(("CAM composite editors, native selection and verified write receipts", CamParameterEditingTests.Run));
         cases.Add(("Preview disk transfer, cancellation, identity validation and toolpath coordinates", PreviewRuntimeTests.Run));
         cases.Add(("Official CAM operation labels, module identity and source provenance", CamOperationNamesTests.Run));
         cases.Add(("Conversation-log regression: complete CAM pages, parameter selection, exact active target and compact history", ConversationLogRegressionTests.Run));
@@ -145,7 +158,8 @@ internal static class Program
         cases.Add(("Receipt-backed question choices, typed inputs, images, cancellation and separate approval", UserQuestionTests.Run));
         cases.Add(("Automatic list dialogs, exact selection scope, empty results and read-only pagination", ListPresentationTests.Run));
         cases.Add(("Explicit project/document/operation/tool/sketch selection dialogs use receipts without inference", SelectionRequestTests.Run));
-        cases.Add(("Project to CAM document to operations: scoped receipts, paging, back, cancellation and confirmed opening", CamDocumentBrowseTests.Run));
+        cases.Add(("Project to CAM document to operations: scoped receipts, paging, back, cancellation and no implicit opening", CamDocumentBrowseTests.Run));
+        cases.Add(("PDM project/library/document context persistence and 106 packaged extension icons", PdmBrowserTests.Run));
         cases.Add(("Operation toolpath requests resolve an operation and open the read-only preview", ToolpathPreviewTests.Run));
         cases.Add(("Native tool names/icons/library previews and paged GLB color/transparency", ToolPreviewRegressionTests.Run));
         cases.Add(("NC generation selects operations, configured post-processor, generates, and exports", NcGenerationTests.Run));

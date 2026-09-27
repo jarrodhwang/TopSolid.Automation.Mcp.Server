@@ -46,6 +46,8 @@ internal static class TopSolidConnectionUiTests
                             editor.Load(new AppSettings { TopSolidConnection = new TopSolidConnectionOptions { Mode = mode, Host = "192.168.10.20", Port = mode == "tcp" ? 8090 : 443,
                                 Selection = "instance", ExpectedVersion = "7.20", ProcessId = 1234, StartTimeUtcTicks = 4567 } });
                             window.UpdateLayout(); await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                            var versionBox = (ComboBox)editor.FindName("VersionBox");
+                            Check.True(!versionBox.IsEditable && versionBox.Items.Cast<string>().Contains("7.20"), "TopSolid version must be selected from a non-editable list");
                             Check.True(((StackPanel)window.FindName("TopSolidSettingsSection")).IsVisible, "TopSolid settings menu did not show the editor");
                             Check.True(((Grid)editor.FindName("RemoteFields")).Visibility == (mode == "local" ? Visibility.Collapsed : Visibility.Visible), "Remote fields visibility");
                             var width = (int)window.ActualWidth; var height = (int)window.ActualHeight;

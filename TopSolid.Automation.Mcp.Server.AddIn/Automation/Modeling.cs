@@ -22,6 +22,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
             EnsureConnected();
             if (TopSolidHost.Application.Version < TopSolidVersionSupport.ModelingMinimumVersion) throw new InvalidOperationException("Modeling requires TopSolid 7.20.326 or newer for native sketch cleanup.");
             var document = Document(arguments);
+            RequireOpenDocument(document);
             var originalDocumentId = document.PdmDocumentId;
             var scale = ModelingGeometry.Scale(arguments);
             double Value(string name) => ((double?)arguments[name] ?? 0) * scale;

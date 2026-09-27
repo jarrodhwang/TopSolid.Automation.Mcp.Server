@@ -32,11 +32,11 @@ public static class PermissionPolicy
     {
         "topsolid_set_document_universal_id", "topsolid_update_pdm_objects", "topsolid_delete_pdm_documents",
         "topsolid_restore_pdm_documents", "topsolid_check_in_pdm_objects", "topsolid_save_documents", "topsolid_save_document",
-        "topsolid_delete_elements", "topsolid_delete_sketch2d_items", "topsolid_open_document",
+        "topsolid_delete_elements", "topsolid_delete_sketch2d_items", "topsolid_open_document", "topsolid_open_document_by_name",
         "topsolid_update_document", "topsolid_rebuild_document", "topsolid_rename_document",
         "topsolid_create_project", "topsolid_create_folder", "topsolid_create_document", "topsolid_create_part_document",
         "topsolid_create_through_drilling", "topsolid_include_assembly_document", "topsolid_translate_assembly_inclusion",
-        "topsolid_execute_cam_operation", "topsolid_set_cam_parameter_value",
+        "topsolid_refresh_cam_operation", "topsolid_execute_cam_operation", "topsolid_set_cam_parameter_value",
         "topsolid_generate_nc_for_selection", "topsolid_export_nc_file"
     };
 

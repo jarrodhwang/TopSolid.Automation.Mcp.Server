@@ -1,19 +1,28 @@
-param([Parameter(Mandatory)][string]$Receipt,[Parameter(Mandatory)][ValidateSet('copy','undo','machining','restore')][string]$Action)
+param([Parameter(Mandatory)][string]$Receipt,[Parameter(Mandatory)][ValidateSet('copy','verifycopy','undo','machining','restore')][string]$Action)
 $ErrorActionPreference='Stop'
-$state=Get-Content -LiteralPath $Receipt -Raw | ConvertFrom-Json
+$state=Get-Content -LiteralPath $Receipt -Raw -Encoding UTF8 | ConvertFrom-Json
 $sdk='C:\Program Files\TOPSOLID\TopSolid 7.20\bin'
 [void][Reflection.Assembly]::LoadFrom((Join-Path $sdk 'TopSolid.Kernel.Automating.dll'))
 try {
     [void][TopSolid.Kernel.Automating.TopSolidHost]::Connect($false)
     if (-not $state.fixtureName.StartsWith('Studio CAM Automation disposable ')) { throw 'Invalid fixture identity.' }
-    if ($Action -eq 'copy') {
+    if ($Action -in @('copy','verifycopy')) {
         $owner=[TopSolid.Kernel.Automating.PdmObjectId]::new($state.projectId)
         if ([TopSolid.Kernel.Automating.TopSolidHost]::Pdm.GetName($owner) -ne $state.fixtureName) { throw 'Fixture owner mismatch.' }
         $sources=[Collections.Generic.List[TopSolid.Kernel.Automating.PdmObjectId]]::new()
         $sources.Add([TopSolid.Kernel.Automating.PdmObjectId]::new($state.sourcePdmId))
         # A distinct copy; do not save the source document or copy its part number.
-        $copies=[TopSolid.Kernel.Automating.TopSolidHost]::Pdm.CopySeveralWithOptions($sources,$owner,$false,$true)
-        if ($copies.Count -ne 1 -or $copies[0].Id -eq $state.sourcePdmId) { throw 'Expected one distinct fixture copy.' }
+        if ($Action -eq 'copy') { [void][TopSolid.Kernel.Automating.TopSolidHost]::Pdm.CopySeveralWithOptions($sources,$owner,$false,$true) }
+        $folders=$null; $documents=$null
+        [TopSolid.Kernel.Automating.TopSolidHost]::Pdm.GetConstituents($owner,[ref]$folders,[ref]$documents)
+        $sourceName=[TopSolid.Kernel.Automating.TopSolidHost]::Pdm.GetName($sources[0])
+        $copies=@($documents | Where-Object {
+            $extension=''
+            [void][TopSolid.Kernel.Automating.TopSolidHost]::Pdm.GetType($_,[ref]$extension)
+            $_.Id -ne $state.sourcePdmId -and $extension -eq '.TopMillTurn' -and
+                [TopSolid.Kernel.Automating.TopSolidHost]::Pdm.GetName($_) -eq $sourceName
+        })
+        if ($copies.Count -ne 1) { throw 'Expected one distinct CAM document in the disposable project.' }
         [TopSolid.Kernel.Automating.TopSolidHost]::Pdm.SetName($copies[0],$state.fixtureName)
         $doc=[TopSolid.Kernel.Automating.TopSolidHost]::Documents.GetDocument($copies[0])
         @{pdmObjectId=$copies[0].Id;documentId=$doc.PdmDocumentId} | ConvertTo-Json -Compress

@@ -14,9 +14,9 @@ namespace TopSolid.Automation.AI.Studio;
 
 internal sealed class CamOperationDetailWindow : Window
 {
-    private sealed record Field(CamParameterDraft Draft, Control Editor)
+    private sealed record Field(CamParameterDraft Draft, CamParameterInput Editor)
     {
-        internal JObject Arguments() => Draft.Arguments((Editor as TextBox)?.Text ?? "", ((Editor as ComboBox)?.SelectedItem as ComboBoxItem)?.Tag as JToken);
+        internal JObject Arguments() => Editor.Arguments();
     }
     private readonly IMcpClient client;
     private readonly Func<JObject, CancellationToken, Task<bool>>? confirm;
@@ -30,10 +30,11 @@ internal sealed class CamOperationDetailWindow : Window
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     private readonly Button apply = new() { Name = "ApplyDetails", Content = StudioStrings.Get("Cam.EditReview"), MinWidth = 130 };
     private readonly Button refresh = new() { Content = StudioStrings.Get("Cam.Reload"), MinWidth = 100, Margin = new Thickness(0, 0, 8, 0) };
+    private readonly Border loadingOverlay = new() { Name = "OperationDetailLoadingOverlay", Visibility = Visibility.Visible, Opacity = .96 };
     private readonly Dictionary<string, Field> fields = new(StringComparer.Ordinal);
     private IReadOnlyList<JObject> parameters = [];
     private JObject element;
-    private bool busy, closed, loaded, applying;
+    private bool busy = true, closed, loaded, applying;
     internal Task Loading { get; private set; } = Task.CompletedTask;
 
     internal CamOperationDetailWindow(string operationName, string? toolText, string iconKey, JObject element, IMcpClient client,
@@ -72,13 +73,23 @@ internal sealed class CamOperationDetailWindow : Window
         AddCell(headings, new TextBlock { Text = StudioStrings.Get("Cam.NewValue"), FontWeight = FontWeights.SemiBold }, 3);
         DockPanel.SetDock(headings, Dock.Top); content.Children.Add(headings);
         content.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
+        Grid.SetColumnSpan(loadingOverlay, 2);
+        loadingOverlay.SetResourceReference(Border.BackgroundProperty, "WindowBrush");
+        var loadingPanel = new StackPanel { Width = 280, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var loadingText = new TextBlock { Text = StudioStrings.Get("Cam.Loading"), FontSize = 14, FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+        var loadingProgress = new ProgressBar { IsIndeterminate = true, Height = 5, Margin = new Thickness(0, 12, 0, 0) };
+        AutomationProperties.SetName(loadingOverlay, StudioStrings.Get("Cam.Loading"));
+        AutomationProperties.SetName(loadingProgress, StudioStrings.Get("Cam.Loading"));
+        loadingPanel.Children.Add(loadingText); loadingPanel.Children.Add(loadingProgress); loadingOverlay.Child = loadingPanel;
+        body.Children.Add(loadingOverlay);
         foreach (var page in CamOperationDetails.Pages) pages.Items.Add(new ListBoxItem { Tag = page, Padding = new Thickness(8), HorizontalContentAlignment = HorizontalAlignment.Stretch });
         UpdatePageLabels(); pages.SelectedIndex = 1;
         pages.SelectionChanged += (_, _) => Render(); search.TextChanged += (_, _) => Render();
         refresh.Click += async (_, _) => { if (Discard()) await Reload(); };
         apply.Click += async (_, _) => await Apply();
         Loaded += (_, _) => { Loading = Reload(); };
-        Closing += (_, e) => { if (applying || !Discard()) e.Cancel = true; };
+        Closing += (_, e) => { if (applying || fields.Values.Any(f => f.Editor.Picking) || !Discard()) e.Cancel = true; };
         Closed += (_, _) => { closed = true; lifetime.Cancel(); lifetime.Dispose(); };
     }
 
@@ -88,12 +99,15 @@ internal sealed class CamOperationDetailWindow : Window
     private bool Discard() => !Dirty || MessageBox.Show(this, StudioStrings.Get("Cam.Discard"), Title, MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
     private void SetBusy(bool value)
     {
-        busy = value; pages.IsEnabled = search.IsEnabled = rows.IsEnabled = !value;
-        refresh.IsEnabled = !value; apply.IsEnabled = !value && loaded && CanEdit && Dirty;
+        busy = value; loadingOverlay.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+        pages.IsEnabled = search.IsEnabled = rows.IsEnabled = !value;
+        refresh.IsEnabled = !value; apply.IsEnabled = !value && loaded && CanEdit && Dirty && !fields.Values.Any(f => f.Editor.Picking);
     }
 
     private async Task Reload(Dictionary<string, JObject>? pending = null)
     {
+        var staged = fields.Where(f => pending?.ContainsKey(f.Key) == true && f.Value.Editor.SelectedReceipt != null)
+            .ToDictionary(f => f.Key, f => (Fingerprint: f.Value.Draft.Initial, Selection: f.Value.Editor.SelectedReceipt!));
         SetBusy(true); loaded = false; status.Text = StudioStrings.Get("Cam.Loading");
         try
         {
@@ -104,12 +118,15 @@ internal sealed class CamOperationDetailWindow : Window
                 foreach (var row in parameters)
                     if (pending.TryGetValue((string)row["name"]!, out var change) && GetField(row) is { } field)
                     {
-                        if ((string?)change["valueType"] != field.Draft.Type || !JToken.DeepEquals(change["unitType"], field.Draft.Type == "Real" ? field.Draft.Row["unitType"] : null)) continue;
                         try
                         {
-                            field.Draft.ValidateValue(change[field.Draft.Field]);
-                            if (field.Editor is TextBox box) box.Text = field.Draft.Type == "Real" ? ((double)change[field.Draft.Field]! * field.Draft.Scale).ToString("G15", System.Globalization.CultureInfo.CurrentCulture) : (string?)change[field.Draft.Field] ?? change[field.Draft.Field]!.ToString();
-                            if (field.Editor is ComboBox combo) combo.SelectedItem = combo.Items.OfType<ComboBoxItem>().FirstOrDefault(i => JToken.DeepEquals(i.Tag as JToken, change[field.Draft.Field]));
+                            // The server rebases staged receipts only after our verified sibling edits.
+                            var rebased = (JObject)change.DeepClone(); rebased["documentId"] = element["documentId"]!.DeepClone(); rebased["element"] = element.DeepClone();
+                            JObject? selection = null;
+                            if (field.Draft.IsSelection && staged.TryGetValue((string)row["name"]!, out var previous) && JToken.DeepEquals(previous.Fingerprint, field.Draft.Initial)) {
+                                selection = previous.Selection; selection["element"] = element.DeepClone();
+                            }
+                            field.Editor.Restore(rebased, selection);
                         }
                         catch (ArgumentException) { }
                     }
@@ -141,26 +158,11 @@ internal sealed class CamOperationDetailWindow : Window
         if (fields.TryGetValue(name, out var existing)) return existing;
         CamParameterDraft draft;
         try { draft = new CamParameterDraft(CamOperationDetails.Receipt(element, row)); } catch (ArgumentException) { return null; }
-        Control editor;
-        if (draft.Options is { Count: > 0 } options)
-        {
-            var combo = new ComboBox { MinHeight = 32 };
-            foreach (var option in options.OfType<JObject>())
-            {
-                var item = new ComboBoxItem { Content = (string?)option["label"] ?? (string?)option["name"] ?? option["value"]!.ToString(), Tag = option["value"]!.DeepClone() };
-                combo.Items.Add(item); if (JToken.DeepEquals(draft.Initial, option["value"])) combo.SelectedItem = item;
-            }
-            combo.SelectionChanged += (_, _) => Changed(); editor = combo;
-        }
-        else
-        {
-            var box = new TextBox { Text = draft.InitialText, MinHeight = 32, MaxLength = 4000, VerticalContentAlignment = VerticalAlignment.Center,
-                AcceptsReturn = draft.Type == "Text", TextWrapping = TextWrapping.Wrap, MaxHeight = 110, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            box.TextChanged += (_, _) => Changed(); editor = box;
-        }
+        var editor = new CamParameterInput(draft, d => CamParameterInput.Pick(this, d, client, lifetime.Token));
+        editor.Changed += Changed;
         editor.IsEnabled = CanEdit; AutomationProperties.SetName(editor, draft.Name + (draft.Unit.Length > 0 ? " · " + draft.Unit : ""));
         var field = new Field(draft, editor); fields.Add(name, field); return field;
-        void Changed() { if (!busy) apply.IsEnabled = loaded && CanEdit && Dirty; }
+        void Changed() { if (!busy) apply.IsEnabled = loaded && CanEdit && Dirty && !fields.Values.Any(f => f.Editor.Picking); }
     }
 
     private void Render()
@@ -197,19 +199,20 @@ internal sealed class CamOperationDetailWindow : Window
                 AddCell(line, new TextBlock { Text = CamOperationDetails.Value(row), TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center }, 2);
                 if (GetField(row) is { } field)
                 {
-                    var input = new DockPanel();
-                    if (field.Draft.Unit.Length > 0) { var unit = new TextBlock { Text = field.Draft.Unit, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) }; DockPanel.SetDock(unit, Dock.Right); input.Children.Add(unit); }
-                    input.Children.Add(field.Editor);
-                    var stack = new StackPanel(); stack.Children.Add(input);
+                    var stack = new StackPanel(); stack.Children.Add(field.Editor);
                     if ((string?)row["smartType"] is { } smart && smart != "Basic")
                         stack.Children.Add(new TextBlock { Text = StudioStrings.Get("Cam.ReplacesFormula"), TextWrapping = TextWrapping.Wrap, FontSize = 11, Margin = new Thickness(0, 3, 0, 0) });
                     AddCell(line, stack, 3);
                 }
                 else
                 {
-                    var hint = (bool?)row["ambiguousName"] == true ? "Cam.AmbiguousParameter" : (bool?)row["isError"] == true || row["metadataErrors"] != null ? "Cam.ValueUnavailable" : (bool?)row["readOnly"] == true ? "Cam.ReadOnly" : "Cam.NativeEditor";
+                    var hint = (bool?)row["ambiguousName"] == true ? "Cam.AmbiguousParameter" : (bool?)row["readOnly"] == true ? "Cam.ReadOnly" :
+                        (string?)row["nativeEditorStatus"] == "bridgeUnavailable" ? "Cam.NativeBridgeRequired" : (bool?)row["isError"] == true || row["metadataErrors"] != null ? "Cam.ValueUnavailable" : "Cam.UnsupportedType";
                     var readOnly = new TextBlock { Text = StudioStrings.Get(hint), ToolTip = (string?)row["error"] ?? (string?)row["editGuidance"], TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-                    readOnly.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush"); AddCell(line, readOnly, 3);
+                    readOnly.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
+                    var unavailable = new StackPanel(); unavailable.Children.Add(readOnly);
+                    if ((bool?)row["readOnly"] != true) { var retry = new Button { Content = StudioStrings.Get("Cam.Reload"), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 0) }; retry.Click += async (_, _) => await Retry(row); unavailable.Children.Add(retry); }
+                    AddCell(line, unavailable, 3);
                 }
                 rows.Children.Add(line);
             }
@@ -217,9 +220,25 @@ internal sealed class CamOperationDetailWindow : Window
         if (count == 0) rows.Children.Add(new TextBlock { Text = StudioStrings.Get(page == "cam-favorites" ? "Cam.NoFavorites" : "Cam.NoParameters"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(8, 22, 8, 0) });
     }
 
+    private async Task Retry(JObject row)
+    {
+        if (busy || fields.Values.Any(f => f.Editor.Picking)) return;
+        SetBusy(true);
+        try {
+            var result = await client.CallToolAsync(CamParameterEditRequest.ReadTool, new JObject { ["element"] = element.DeepClone(), ["name"] = row["name"]!.DeepClone() }, lifetime.Token);
+            var data = PdmInventory.Data(result);
+            if (result.IsError || data == null || !JToken.DeepEquals(data["name"], row["name"])) throw new InvalidDataException(StudioStrings.Get("Cam.LoadFailed"));
+            if ((bool?)row["ambiguousName"] == true) { data["ambiguousName"] = true; data["editSupported"] = false; }
+            row.RemoveAll(); foreach (var p in data.Properties()) row[p.Name] = p.Value.DeepClone();
+            UpdatePageLabels(); Render(); status.Text = "";
+        } catch (OperationCanceledException) { }
+        catch (Exception error) when (error is IOException or ArgumentException or InvalidOperationException or TimeoutException) { status.Text = StudioStrings.Get("Cam.LoadFailed"); trace(new ChatTrace("Tool error", error.Message)); }
+        finally { if (!closed) SetBusy(false); }
+    }
+
     internal async Task Apply()
     {
-        if (busy || !loaded || !CanEdit) return;
+        if (busy || !loaded || !CanEdit || fields.Values.Any(f => f.Editor.Picking)) return;
         var pending = new Dictionary<string, JObject>(StringComparer.Ordinal);
         foreach (var (name, field) in fields)
         {
@@ -250,7 +269,7 @@ internal sealed class CamOperationDetailWindow : Window
             }, confirm, trace, lifetime.Token, (before, after) =>
             {
                 element["documentId"] = after; documentChanged(before, after);
-            });
+            }, name => pending.Remove(name));
             // Read back the complete operation because changing one parameter can alter others.
             // Keep unapplied drafts after a declined/failed change; never automatically retry a write.
             await Reload(pending);

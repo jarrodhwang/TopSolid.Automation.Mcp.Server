@@ -14,8 +14,9 @@ public static class TopSolidIcons
           "library", "machine", "edge", "point", "curve", "surface", "shape", "color", "image", "view-camera", "view-fit", "view-orbit", "view-pan", "view-edges", "view-machine", "operation-group-tool",
           "camera-top", "camera-bottom", "camera-front", "camera-back", "camera-left", "camera-right", "camera-iso", "camera-perspective",
           "arguments", "cam-favorites", "cam-tool", "cam-cutting-conditions", "cam-geometry", "cam-strategy", "cam-comment", "cam-multi-axis", "cam-properties",
-          "approve", "cancel", "error", "warning", "question", "license", "license-standalone", "license-floating", "license-user" };
+          "navigation-back", "navigation-forward", "approve", "cancel", "error", "warning", "question", "license", "license-standalone", "license-floating", "license-user" };
     private static readonly ConcurrentDictionary<string, ImageSource> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Lazy<ImageSource> DesktopApplicationIcon = new(LoadDesktopApplicationIcon);
     private static readonly Dictionary<string, string> OperationIcons = new(StringComparer.Ordinal);
     private static readonly Dictionary<string, string> DocumentIcons = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, string> ToolFunctionIcons = new(StringComparer.Ordinal);
@@ -31,13 +32,23 @@ public static class TopSolidIcons
             { ToolFunctionIcons[toolFunction] = toolKey; Keys.Add(toolKey); }
             if ((string?)entry["NativeType"] is { } type && (string?)entry["Key"] is { } key)
             { OperationIcons[type] = key; Keys.Add(key); }
-            if ((string?)entry["DocumentExtension"] is { } extension && (string?)entry["Key"] is { } documentKey)
+            if ((string?)entry["Key"] is { } documentKey)
             {
-                DocumentIcons[NormalizeDocumentExtension(extension)] = documentKey; Keys.Add(documentKey);
-                if ((string?)entry["DocumentType"] is { } documentType) DocumentIcons[documentType.Trim()] = documentKey;
+                foreach (var extension in MetadataValues(entry["DocumentExtension"]))
+                    DocumentIcons[NormalizeDocumentExtension(extension)] = documentKey;
+                foreach (var documentType in MetadataValues(entry["DocumentType"]))
+                    DocumentIcons[documentType] = documentKey;
+                if (entry["DocumentExtension"] != null || entry["DocumentType"] != null) Keys.Add(documentKey);
             }
         }
     }
+
+    private static IEnumerable<string> MetadataValues(JToken? value) => value switch
+    {
+        JValue { Type: JTokenType.String } stringValue => ((string?)stringValue)?.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) ?? [],
+        JArray array => array.Values<string>().Select(value => value?.Trim()).OfType<string>(),
+        _ => []
+    };
 
     public static string ToolFunctionKey(JToken? row) => row is JObject obj && (string?)obj["toolFunction"] is { } function &&
         ToolFunctionIcons.TryGetValue(function, out var key) ? key : "cam-tool-generic";
@@ -93,6 +104,7 @@ public static class TopSolidIcons
     public static ImageSource Get(string key)
     {
         key = !string.IsNullOrEmpty(key) && Keys.Contains(key) ? key.ToLowerInvariant() : "app";
+        if (key is "navigation-back" or "navigation-forward") return CreateNavigationIcon(key == "navigation-forward");
         return Cache.GetOrAdd(key, static name =>
         {
             if (name == "view-camera") return CreateCameraIcon();
@@ -110,6 +122,31 @@ public static class TopSolidIcons
                 var fallback = new DrawingImage(drawing); fallback.Freeze(); return fallback;
             }
         });
+    }
+
+    public static ImageSource GetDesktopApplicationIcon() => DesktopApplicationIcon.Value;
+
+    private static ImageSource LoadDesktopApplicationIcon()
+    {
+        var decoder = new IconBitmapDecoder(
+            new Uri("pack://application:,,,/TopSolid.Automation.AI.Studio;component/Assets/TopSolid/Branding/TopSolidAIStudioAppIcon.ico", UriKind.Absolute),
+            BitmapCreateOptions.PreservePixelFormat,
+            BitmapCacheOption.OnLoad);
+        var frame = decoder.Frames.OrderByDescending(candidate => candidate.PixelWidth * candidate.PixelHeight).First();
+        // Keep the full 256px frame. WindowTitleBar scales it to its 22px slot
+        // with WPF high-quality filtering to avoid introducing an early low-res step.
+        frame.Freeze();
+        return frame;
+    }
+
+    private static ImageSource CreateNavigationIcon(bool forward)
+    {
+        var fill = new SolidColorBrush(Color.FromRgb(210, 225, 242)); fill.Freeze();
+        var outlineBrush = new SolidColorBrush(Color.FromRgb(30, 92, 150)); outlineBrush.Freeze();
+        var geometry = Geometry.Parse(forward ? "M5,3 L20,12 L5,21 Z" : "M19,3 L4,12 L19,21 Z");
+        var drawing = new GeometryDrawing(fill, new Pen(outlineBrush, 1), geometry);
+        drawing.Freeze();
+        var image = new DrawingImage(drawing); image.Freeze(); return image;
     }
 
     private static ImageSource CreateCameraIcon()
@@ -144,3 +181,5 @@ public static class TopSolidIcons
         return Get("app");
     }
 }
+
+

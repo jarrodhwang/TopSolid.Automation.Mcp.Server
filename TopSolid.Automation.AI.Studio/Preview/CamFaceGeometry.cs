@@ -16,11 +16,13 @@ internal sealed class CamFaceGeometry
     private readonly Dictionary<string, string> owners = new(StringComparer.Ordinal);
     private readonly HashSet<string> explicitFaceColors = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> unavailable = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Face, Color Color), PreviewScene> colorVariants = new();
+    private static readonly Color DimmedFace = Color.FromRgb(150, 156, 166);
     internal int MappedFaceCount => faces.Count;
     internal string? UnavailableReason(JObject row) => unavailable.GetValueOrDefault((string?)row["key"] ?? "");
     internal bool HasTarget(JObject row) => (string?)row["kind"] == "face" ? faces.ContainsKey((string)row["key"]!) :
         (string?)row["kind"] == "shape" && (int?)row["geometry"]?["faceCount"] > 0 && owners.Values.Count(v => v == row["target"]!.ToString(Formatting.None)) == (int?)row["geometry"]?["faceCount"];
-    internal static async Task<CamFaceGeometry> Load(IGraphicPreviewClient client, CamAutomationPlan plan, CancellationToken token)
+    internal static async Task<CamFaceGeometry> Load(IGraphicPreviewClient client, CamColorPlan plan, CancellationToken token)
     {
         var result = new CamFaceGeometry(); var rows = plan.Geometry.OfType<JObject>().Where(r => r["target"]?["face"] is JObject).ToArray();
         if (rows.Length == 0 || rows.Length > 512) throw new InvalidDataException("A complete native face preview requires 1–512 inspected faces.");
@@ -28,7 +30,8 @@ internal sealed class CamFaceGeometry
         foreach (var batch in rows.Chunk(32))
         {
             var transfer = await client.GetGraphicPreviewDataAsync(new JObject { ["camFaceGeometry"] = true, ["documentId"] = plan.DocumentId,
-                ["workpiece"] = plan.Workpiece?.DeepClone(), ["faces"] = new JArray(batch.Select(r => r["target"]!["face"]!.DeepClone())) }, token);
+                ["workpiece"] = plan.Workpiece?.DeepClone(), ["faces"] = new JArray(batch.Select(r =>
+                    new JObject { ["item"] = r["target"]!["face"]!.DeepClone() })) }, token);
             if ((string?)transfer.Metadata["status"] != "ready" || (string?)transfer.Metadata["format"] != "cam-faces-v1" ||
                 (string?)transfer.Metadata["documentId"] != plan.DocumentId || transfer.Bytes == null || transfer.Bytes.Length > 64 * 1024 * 1024)
                 throw new InvalidDataException((string?)transfer.Metadata["reason"] ?? "Verified native face preview is unavailable.");
@@ -79,13 +82,29 @@ internal sealed class CamFaceGeometry
         }
         return result;
     }
-    internal PreviewScene Scene(CamColorPlan? colors, bool original)
+    internal PreviewScene Scene(CamColorPlan colors, string? selectedFaceKey, out Dictionary<GeometryModel3D, string> modelTargets)
     {
-        var assignments = original || colors == null ? new Dictionary<string, string>() : colors.Assignments.ToDictionary(a => a.TargetKey, a => a.RoleKey);
-        var palette = colors?.Palette.Roles.ToDictionary(r => r.Key, r => (Color)ColorConverter.ConvertFromString(r.Hex));
-        return PreviewScene.Combine(faces.Select(pair => {
-            if (assignments.TryGetValue(pair.Key, out var role) || !explicitFaceColors.Contains(pair.Key) && assignments.TryGetValue(owners[pair.Key], out role)) return pair.Value.Recolor(palette![role]);
-            return pair.Value;
-        }).ToArray());
+        var assignments = colors.Assignments.ToDictionary(a => a.TargetKey, a => a.RoleKey, StringComparer.Ordinal);
+        var palette = colors.Palette.Roles.ToDictionary(r => r.Key, r => (Color)ColorConverter.ConvertFromString(r.Hex), StringComparer.Ordinal);
+        modelTargets = new Dictionary<GeometryModel3D, string>();
+        var rendered = new List<PreviewScene>(faces.Count);
+        foreach (var pair in faces)
+        {
+            var scene = pair.Value;
+            if (assignments.TryGetValue(pair.Key, out var faceRole)) scene = Recolor(pair.Key, scene, palette[faceRole]);
+            else if (!explicitFaceColors.Contains(pair.Key) && assignments.TryGetValue(owners[pair.Key], out var shapeRole))
+                scene = Recolor(pair.Key, scene, palette[shapeRole]);
+            if (selectedFaceKey != null && pair.Key != selectedFaceKey) scene = Recolor(pair.Key, scene, DimmedFace);
+            foreach (var model in scene.Surfaces.Children.OfType<GeometryModel3D>()) modelTargets[model] = pair.Key;
+            rendered.Add(scene);
+        }
+        return PreviewScene.Combine(rendered.ToArray());
+    }
+
+    private PreviewScene Recolor(string faceKey, PreviewScene source, Color color)
+    {
+        var key = (faceKey, color);
+        if (!colorVariants.TryGetValue(key, out var scene)) colorVariants[key] = scene = source.Recolor(color);
+        return scene;
     }
 }

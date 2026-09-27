@@ -29,6 +29,10 @@ internal static class GraphicPreviewUiTests
         try
         {
             window.Show(); await Until(()=>pane.HasMachineContext && !pane.IsLoading,window);
+            // The persisted/default preview preference may enable the machine.
+            // Start this layer-isolation test from the same deterministic state
+            // so the later machine-on assertion is meaningful.
+            pane.SetMachineVisible(false); await Layout(window);
             Check.True(pane.ToolpathSegments>0,"Context lost the selected operation overlay");
             var calls=client.Calls; var partTriangles=pane.Scene!.Triangles;
             Check.Equal(CamStockMode.Remaining, pane.StockMode, "Remaining stock must be the default");
@@ -164,13 +168,52 @@ internal static class GraphicPreviewUiTests
                 Check.True(list.IsVisible && pane.IsVisible && !narrowTabs.IsVisible, "Wide layout did not restore side-by-side review");
             }
             finally { questionWindow.Close(); }
+            // A staged PDM selection must not complete while the selected
+            // document preview is still in flight. This reproduces the
+            // modeless project/folder/document dialog lifecycle used by
+            // MainWindow.AskUser.
+            var flowChoices = new[]
+            {
+                new QuestionChoice("a", "Mounting plate", "Fixture assembly", "document", "Mounting plate"),
+                new QuestionChoice("b", "Cutting tool", "Milling operation", "document", "Cutting tool")
+            };
+            var flowValues = flowChoices.ToDictionary(c => c.Key, c => new JObject
+            {
+                ["sourceTool"] = "topsolid_list_pdm_children", ["sourceArguments"] = new JObject(),
+                ["value"] = new JObject { ["kind"] = "document", ["documentId"] = c.Key, ["name"] = c.Label }
+            });
+            var flowQuestion = new UserQuestion("Choose the PDM document", "select", "document", false, "", null, null, flowChoices, flowValues)
+            { DialogFlowKey = "pdm-browse" };
+            var delayedPreview = new TaskCompletionSource<JObject>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var flowClient = new Client
+            {
+                Handler = (target, _) => (string?)target["documentId"] == "a" ? delayedPreview.Task : Task.FromResult(GraphicPreviewTests.Result("b"))
+            };
+            var flowWindow = Position(new QuestionWindow(flowQuestion, flowClient), owner);
+            try
+            {
+                flowWindow.Show(); await Layout(flowWindow);
+                var answerTask = flowWindow.WaitForFlowAnswerAsync(CancellationToken.None);
+                ((ListBox)flowWindow.FindName("ChoiceList")).SelectedIndex = 0;
+                await Until(() => flowClient.Calls > 0, flowWindow);
+                var continueButton = (Button)flowWindow.FindName("ContinueQuestion");
+                continueButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Layout(flowWindow);
+                Check.True(!answerTask.IsCompleted && flowWindow.IsVisible && !continueButton.IsEnabled,
+                    "Staged PDM selection closed before its document preview reached a terminal state");
+                delayedPreview.SetResult(GraphicPreviewTests.Result("a"));
+                await Until(() => answerTask.IsCompleted, flowWindow);
+                Check.True((await answerTask) != null, "Staged PDM selection did not complete after preview load");
+            }
+            finally { flowWindow.Close(); }
             await OperationBrowser(owner, render);
             var bad = new Client { Handler = (_, _) => Task.FromResult(new JObject { ["status"] = "tooLarge" }) };
             var failed = Position(new ChangeConfirmationWindow(JObject.Parse("{toolName:'topsolid_set_cam_parameter_value',target:{documentId:'doc',name:'Face milling'},arguments:{}}"), previewClient: bad), owner);
             try
             {
                 failed.Show(); var pane = Descendants<GraphicPreviewPane>(failed).Single(); await Until(() => bad.Calls > 0 && !pane.IsLoading, failed);
-                Check.True(pane.Scene == null && pane.StatusText.Contains("too large") && failed.ApproveButton.IsEnabled, "Missing preview blocked independent approval");
+                Check.True(pane.Scene == null && (pane.StatusText.Contains("too large", StringComparison.OrdinalIgnoreCase) ||
+                    pane.StatusText.Contains("preview budget", StringComparison.OrdinalIgnoreCase)) && failed.ApproveButton.IsEnabled,
+                    "Missing preview blocked independent approval");
                 render(failed, "graphic-preview-too-large.png");
             }
             finally { failed.Close(); }

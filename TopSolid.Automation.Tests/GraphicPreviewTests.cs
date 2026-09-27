@@ -56,6 +56,10 @@ internal static class GraphicPreviewTests
         var ambiguous = JObject.Parse("{target:{documents:[{documentId:'one'},{documentId:'two'}]}}");
         Check.True(PreviewTarget.FromProposal(ambiguous) == null, "Ambiguous preview silently selected a document");
         Check.True(PreviewTarget.FromChoice(JObject.Parse("{value:'123',sourceArguments:{}}"), "document") == null, "Numeric ID became a document handle");
+        Check.Equal("pdm-document", (string)PreviewTarget.FromChoice(JObject.Parse("{value:{pdmObjectId:'pdm-document',name:'Fixture'}}"), "document")!["pdmObjectId"]!,
+            "Unloaded PDM document lost its explicit preview identity");
+        Check.True(PreviewTarget.FromChoice(JObject.Parse("{value:{kind:'folder',pdmObjectId:'pdm-folder'}}"), "folder") == null,
+            "Folder selection was treated as a document preview");
         Check.True(PreviewTarget.FromChoice(JObject.Parse("{value:{documentId:'part'},sourceArguments:{documentId:'wrong'}}"), "shape")?["documentId"]?.ToString() == "part", "Selected receipt lost its document scope");
         await PreviewCancellation();
     }

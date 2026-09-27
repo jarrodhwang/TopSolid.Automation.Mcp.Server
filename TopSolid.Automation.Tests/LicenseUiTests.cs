@@ -32,16 +32,14 @@ internal static class LicenseUiTests
                     TopSolidTheme.Apply(new(dark, "License fixture", "UI test"));
                     window.ShowResult(status); await Layout(window);
                     Check.True(!Descendants<ProgressBar>(window).Single().IsIndeterminate, "Completed license query kept animating");
-                    Check.Equal(status.Licenses[0], (Descendants<ListBox>(window).Single().SelectedItem as ListBoxItem)?.Tag, "Kernel Base is not selected first");
                     var texts = Descendants<TextBlock>(window).Select(t => t.Text).ToArray();
-                    foreach (var key in new[] { "License.HostVersion", "License.Validity", "License.Expiration", "License.Active", "License.Type", "License.User", "License.Status", "License.Version" })
+                    foreach (var key in new[] { "License.Active", "License.Expiration" })
                         Check.True(texts.Contains(StudioStrings.Get(key)), "Missing license field: " + key);
-                    Check.True(texts.Contains("Workshop user") && texts.Any(t => t.Contains("2027-12-31")), "User or expiry not displayed");
+                    Check.True(texts.Contains(StudioStrings.Get("License.Yes")) && texts.Any(t => t.Contains("2027-12-31")), "Active state or expiry not displayed");
+                    Check.True(!texts.Any(t => t.Contains("Kernel Base", StringComparison.OrdinalIgnoreCase) || t.Contains("1000") || t.Contains("Workshop user")), "License implementation details leaked into the compact dialog");
                     render(window, $"license-valid-{language}-{(dark ? "dark" : "light")}.png");
                 }
             }
-            Descendants<ListBox>(window).Single().SelectedIndex = 1;
-            Check.True(Descendants<TextBlock>(window).Any(t => t.Text == StudioStrings.Get("License.NoExpiration")), "Missing expiration was falsely shown as perpetual");
             window.ShowResult(LicenseTests.Fixture(false), closeApplication: true); await Layout(window);
             Check.True(Descendants<Button>(window).Any(b => Equals(b.Content, StudioStrings.Get("License.Exit"))), "Blocked startup does not explain closing Studio");
             render(window, "license-invalid-ko.png");
@@ -50,8 +48,8 @@ internal static class LicenseUiTests
             render(window, "license-unavailable-ko.png");
             var package = LicenseTests.Fixture(); package.Licenses[0].Module = 0; package.Licenses[0].Name = "TopSolid'Design Pro"; package.Licenses[0].Valid = null;
             window.ShowResult(package); await Layout(window);
-            Check.True(Descendants<TextBlock>(window).Any(t => t.Text == StudioStrings.Get("License.ModuleDetailsUnavailable")), "Packaged entitlement fabricated Kernel Base metadata");
-            Check.True(!Descendants<TextBlock>(window).Any(t => t.Text == "Workshop user"), "A package's user was falsely assigned to Kernel Base");
+            Check.True(!Descendants<TextBlock>(window).Any(t => t.Text == "TopSolid'Design Pro" || t.Text == "Workshop user"), "License package details leaked into the compact dialog");
+            Check.True(Descendants<TextBlock>(window).Any(t => t.Text == StudioStrings.Get("License.Yes")), "Verified active status was not shown");
             render(window, "license-packages-ko.png");
             window.ShowResult(new TopSolidLicenseStatus(), closeApplication: true); await Layout(window);
             window.Width = window.MinWidth; window.Height = window.MinHeight; await Layout(window);

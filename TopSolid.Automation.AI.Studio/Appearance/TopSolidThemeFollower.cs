@@ -1,4 +1,5 @@
 using System.IO;
+using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using System.Windows;
@@ -172,11 +173,60 @@ public sealed class TopSolidThemeFollower : IDisposable
     {
         using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         if (stream.Length > 8 * 1024 * 1024) throw new IOException("TopSolid appearance settings exceed the read limit.");
-        using var reader = XmlReader.Create(stream, new XmlReaderSettings
+        // Some TopSolid versions write UTF-8 bytes (including a UTF-8 BOM) while
+        // leaving an old encoding="utf-16" declaration in the XML header. A
+        // stream-backed XmlReader treats that declaration as authoritative and
+        // fails before the document can be inspected. Decode from the byte
+        // signature first, then let the XML reader process the decoded text.
+        using var textReader = new StreamReader(
+            stream,
+            DetectEncoding(stream),
+            detectEncodingFromByteOrderMarks: true,
+            bufferSize: 4096,
+            leaveOpen: false);
+        using var reader = XmlReader.Create(textReader, new XmlReaderSettings
         {
             DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = 8 * 1024 * 1024
         });
         return XDocument.Load(reader);
+    }
+
+    private static Encoding DetectEncoding(Stream stream)
+    {
+        Span<byte> prefix = stackalloc byte[4];
+        var read = 0;
+        while (read < prefix.Length)
+        {
+            var count = stream.Read(prefix[read..]);
+            if (count == 0) break;
+            read += count;
+        }
+        stream.Position = 0;
+
+        if (read >= 4 && prefix[0] == 0x00 && prefix[1] == 0x00 && prefix[2] == 0xFE && prefix[3] == 0xFF)
+            return new UTF32Encoding(bigEndian: true, byteOrderMark: true);
+        if (read >= 4 && prefix[0] == 0xFF && prefix[1] == 0xFE && prefix[2] == 0x00 && prefix[3] == 0x00)
+            return new UTF32Encoding(bigEndian: false, byteOrderMark: true);
+        if (read >= 3 && prefix[0] == 0xEF && prefix[1] == 0xBB && prefix[2] == 0xBF)
+            return new UTF8Encoding(encoderShouldEmitUTF8Identifier: true, throwOnInvalidBytes: true);
+        if (read >= 2 && prefix[0] == 0xFE && prefix[1] == 0xFF)
+            return new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true);
+        if (read >= 2 && prefix[0] == 0xFF && prefix[1] == 0xFE)
+            return new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true);
+
+        // Handle BOM-less UTF-16/32 files as well. XML starts with '<', so the
+        // zero-byte placement identifies the endian/width without trusting the
+        // potentially stale encoding attribute.
+        if (read >= 4 && prefix[0] == 0x3C && prefix[1] == 0x00 && prefix[2] == 0x00 && prefix[3] == 0x00)
+            return new UTF32Encoding(bigEndian: false, byteOrderMark: false);
+        if (read >= 4 && prefix[0] == 0x00 && prefix[1] == 0x00 && prefix[2] == 0x00 && prefix[3] == 0x3C)
+            return new UTF32Encoding(bigEndian: true, byteOrderMark: false);
+        if (read >= 4 && prefix[0] == 0x3C && prefix[1] == 0x00 && prefix[2] == 0x3F && prefix[3] == 0x00)
+            return new UnicodeEncoding(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true);
+        if (read >= 4 && prefix[0] == 0x00 && prefix[1] == 0x3C && prefix[2] == 0x00 && prefix[3] == 0x3F)
+            return new UnicodeEncoding(bigEndian: true, byteOrderMark: false, throwOnInvalidBytes: true);
+
+        return new UTF8Encoding(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
     }
 
     public void Dispose()

@@ -41,6 +41,8 @@ public partial class MainWindow : Window
     private string modelStatus = "not tested";
     private string? versionSupportNotice;
     private readonly Stopwatch chatClock = new();
+    private QuestionWindow? stagedQuestionDialog;
+    private PdmBrowserWindow? stagedPdmDialog;
 
     public MainWindow() : this(autoConnect: true) { }
 
@@ -60,6 +62,7 @@ public partial class MainWindow : Window
         DevModeBox.IsChecked = settings.DevMode;
         TimeoutBox.ItemsSource = Enumerable.Range(1, 60);
         TimeoutBox.SelectedItem = settings.RequestTimeoutMinutes;
+        TimeoutBox.ToolTip = StudioStrings.Get("Settings.TimeoutHint");
         FastGptOssBox.IsChecked = !settings.OllamaFastGptOss;
         CloudServiceBox.ItemsSource = CloudServices.All;
         var configuredServer = settings.McpServerPath;
@@ -141,7 +144,6 @@ public partial class MainWindow : Window
             ? Array.Empty<ChatModelOption>()
             : ModelIconCatalog.CreateOptions([configuredModel], visibleProvider, settings.CloudService);
         ModelBox.SelectedValue = configuredModel;
-        ModelBox.Text = configuredModel;
         ApiKeyBox.Password = local ? "" : settings.ApiKey;
         ApiKeyBox.IsEnabled = !local;
         ApiKeyBox.ToolTip = local ? null : StudioStrings.Text(CloudServices.Get(settings.CloudService).KeyHint);
@@ -152,13 +154,13 @@ public partial class MainWindow : Window
         if (visibleProvider == "Ollama")
         {
             settings.OllamaServerUrl = EndpointBox.Text.Trim();
-            settings.OllamaModel = ModelBox.Text.Trim();
+            settings.OllamaModel = SelectedModelId;
         }
         else
         {
             settings.CloudBaseUrl = EndpointBox.Text.Trim();
             settings.ApiKey = ApiKeyBox.Password;
-            settings.CloudModel = ModelBox.Text.Trim();
+            settings.CloudModel = SelectedModelId;
         }
         settings.Provider = visibleProvider;
         settings.RequestTimeoutMinutes = TimeoutBox.SelectedItem is int minutes ? minutes : AppSettings.DefaultRequestTimeoutMinutes;
@@ -206,11 +208,19 @@ public partial class MainWindow : Window
     {
         if (loading) return;
         var configuredModel = visibleProvider == "Ollama" ? settings.OllamaModel : settings.CloudModel;
-        if (ModelBox.Text.Trim() == configuredModel &&
+        if (SelectedModelId == configuredModel &&
             (visibleProvider == "Ollama" || ApiKeyBox.Password == settings.ApiKey)) return;
         modelStatus = "not tested";
         InvalidateAiHealth();
         UpdateStatus();
+    }
+
+    private string SelectedModelId => ModelBox.SelectedValue as string ?? string.Empty;
+
+    private void ModelSelection_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (loading || e.AddedItems.Count == 0) return;
+        ModelConfiguration_Changed(sender, e);
     }
 
     private async void Save_Click(object sender, RoutedEventArgs e) => await RunOperation(async token =>
@@ -241,42 +251,45 @@ public partial class MainWindow : Window
 
     private void SaveLog_Click(object sender, RoutedEventArgs e)
     {
-        try
-        {
-            ReadProvider();
-            var picker = new SaveFileDialog
-            {
-                Title = StudioStrings.Get("Dialog.SaveLog"),
-                Filter = StudioStrings.Get("Dialog.LogFilter"),
-                DefaultExt = ".json",
-                AddExtension = true,
-                OverwritePrompt = true,
-                FileName = $"TopSolid-AI-current-log-{DateTime.Now:yyyyMMdd-HHmmss}.json"
-            };
-            if (picker.ShowDialog(this) != true)
-            {
-                diagnosticLog.Write("info", "log.exportCancelled");
-                return;
-            }
-
-            var path = Path.GetFullPath(picker.FileName);
-            RecordTrace("Log", "Exporting current application-session diagnostics: " + path);
-
-            var liveTools = mcp.Tools;
-            var exportTools = liveTools.Count > 0 ? CloneTools(liveTools) : lastDiscoveredTools;
-            var export = LogExportBuilder.Build(settings, settingsStore.FilePath, settingsStore.LastLoadWarning,
-                modelStatus, mcp.IsConnected, mcp.IsMutationInFlight,
-                exportTools,
-                session?.GetConversationSnapshot() ?? [], sessionLog.Snapshot(), diagnosticLog, permissionMode);
-            WriteUtf8FileAtomically(path, export.ToString(Formatting.Indented));
-            diagnosticLog.Write("info", "log.exported", data: new JObject
-            {
-                ["path"] = path,
-                ["bytes"] = new FileInfo(path).Length
-            });
-            RecordTrace("Log", "Saved diagnostic log: " + path);
-        }
+        try { SaveDiagnosticLog(this); }
         catch (Exception ex) { ShowError(ex); }
+    }
+
+    internal bool SaveDiagnosticLog(Window owner)
+    {
+        ReadProvider();
+        var picker = new SaveFileDialog
+        {
+            Title = StudioStrings.Get("Dialog.SaveLog"),
+            Filter = StudioStrings.Get("Dialog.LogFilter"),
+            DefaultExt = ".json",
+            AddExtension = true,
+            OverwritePrompt = true,
+            FileName = $"TopSolid-AI-current-log-{DateTime.Now:yyyyMMdd-HHmmss}.json"
+        };
+        if (picker.ShowDialog(owner) != true)
+        {
+            diagnosticLog.Write("info", "log.exportCancelled");
+            return false;
+        }
+
+        var path = Path.GetFullPath(picker.FileName);
+        RecordTrace("Log", "Exporting current application-session diagnostics: " + path);
+
+        var liveTools = mcp.Tools;
+        var exportTools = liveTools.Count > 0 ? CloneTools(liveTools) : lastDiscoveredTools;
+        var export = LogExportBuilder.Build(settings, settingsStore.FilePath, settingsStore.LastLoadWarning,
+            modelStatus, mcp.IsConnected, mcp.IsMutationInFlight,
+            exportTools,
+            session?.GetConversationSnapshot() ?? [], sessionLog.Snapshot(), diagnosticLog, permissionMode);
+        WriteUtf8FileAtomically(path, export.ToString(Formatting.Indented));
+        diagnosticLog.Write("info", "log.exported", data: new JObject
+        {
+            ["path"] = path,
+            ["bytes"] = new FileInfo(path).Length
+        });
+        RecordTrace("Log", "Saved diagnostic log: " + path);
+        return true;
     }
 
     private void Browse_Click(object sender, RoutedEventArgs e)
@@ -289,6 +302,33 @@ public partial class MainWindow : Window
     {
         ReadProvider();
         await RefreshModelList(token, openSelector: true);
+    });
+
+    private async void TestAi_Click(object sender, RoutedEventArgs e) => await RunOperation(async token =>
+    {
+        ReadProvider();
+        var model = visibleProvider == AppSettings.OllamaProvider ? settings.OllamaModel : settings.CloudModel;
+        ProviderJson.RequireModel(model);
+        modelStatus = "testing AI server";
+        UpdateStatus();
+
+        using var candidate = ProviderFactory.Create(settings);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
+        deadline.CancelAfter(settings.RequestTimeout());
+        var started = Stopwatch.StartNew();
+        var reply = await candidate.CompleteAsync([
+            new AiMessage { Role = "user", Content = "Reply with exactly OK." }
+        ], [], deadline.Token);
+        started.Stop();
+        if (string.IsNullOrWhiteSpace(reply.Content))
+            throw new AiProviderException("The AI server responded without a text message. Check the selected model.");
+
+        modelStatus = "AI server test passed";
+        connectionHealth.Remove("AiRuntime");
+        connectionHealth.Set("Ai", ConnectionSeverity.Ready, "Health.AiInferenceReady");
+        var endpoint = visibleProvider == AppSettings.OllamaProvider ? settings.OllamaServerUrl : settings.CloudBaseUrl;
+        SettingsFeedback.Text = StudioStrings.Get("Settings.AiTestSucceeded", started.Elapsed.TotalSeconds);
+        RecordTrace("AI test", $"Succeeded; provider={settings.Provider}; model={model}; endpoint={endpoint.Trim().TrimEnd('/')}/; elapsed={started.Elapsed.TotalSeconds:0.##} s");
     });
 
     private async void Connect_Click(object sender, RoutedEventArgs e) => await RunOperation(async token =>
@@ -335,6 +375,7 @@ public partial class MainWindow : Window
         ConfigureCamAutomation();
         session.ChooseNcDestinationAsync = ChooseNcDestination;
         session.ShowListAsync = ShowList;
+        session.CloseDialogFlow = CloseStagedQuestionDialog;
         session.ShowGraphicPreviewAsync = ShowGraphicPreview;
         session.Trace += trace =>
         {
@@ -370,10 +411,45 @@ public partial class MainWindow : Window
     private Task ShowList(UserQuestion question, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        CloseStagedQuestionDialog();
+        if (PdmBrowserWindow.IsPdmQuestion(question))
+            return ShowPdmBrowser(question, token);
         var dialog = new QuestionWindow(question, mcp) { Owner = this, ConfirmDetailChange = ConfirmChange, DetailTrace = OnDetailTrace };
         using var registration = token.Register(() => OnUi(() => { if (dialog.IsVisible) dialog.Close(); }));
         SetActivity("Activity.Question", QuestionWindow.IconKey(question.ItemKind), waitingForUser: true);
         try { dialog.ShowDialog(); RecordTrace("List", "List displayed: " + question.Choices.Count); return Task.CompletedTask; }
+        finally { SetActivity(token.IsCancellationRequested ? "Activity.Cancelling" : "Activity.PreparingResponse"); }
+    }
+
+    private Task ShowPdmBrowser(UserQuestion question, CancellationToken token)
+    {
+        var page = question;
+        async Task<PdmBrowserWindow.RootPage> LoadMore(CancellationToken ct)
+        {
+            if (page.LoadMoreAsync == null) return new PdmBrowserWindow.RootPage([], false);
+            page = await page.LoadMoreAsync(ct);
+            return new PdmBrowserWindow.RootPage(PdmBrowserWindow.RootsFromQuestion(page), page.HasMore);
+        }
+
+        var roots = PdmBrowserWindow.RootsFromQuestion(question);
+        var dialog = new PdmBrowserWindow(mcp, roots,
+            isSelectable: row => !string.IsNullOrWhiteSpace((string?)row["pdmObjectId"]),
+            resolveSelection: (row, ct) => { ct.ThrowIfCancellationRequested(); return Task.FromResult<JObject?>(row); },
+            chooseKey: "Question.Confirm",
+            loadMoreRootPage: question.HasMore && question.LoadMoreAsync != null ? LoadMore : null) { Owner = this };
+        using var registration = token.Register(() => OnUi(() => { if (dialog.IsVisible) dialog.Close(); }));
+        SetActivity("Activity.Question", "document", waitingForUser: true);
+        try
+        {
+            if (dialog.ShowDialog() == true && !token.IsCancellationRequested && dialog.Selected is { } selected)
+            {
+                session?.AcceptPdmSelection(selected);
+                RecordChat("You", StudioStrings.Get("Selection.Selected", (string?)selected["path"] ?? (string?)selected["name"] ?? ""));
+                MessageBox.Focus();
+            }
+            RecordTrace("List", "PDM browser displayed: " + roots.Count + " project/library roots with folder and document preview.");
+            return Task.CompletedTask;
+        }
         finally { SetActivity(token.IsCancellationRequested ? "Activity.Cancelling" : "Activity.PreparingResponse"); }
     }
 
@@ -412,16 +488,59 @@ public partial class MainWindow : Window
     private Task<IReadOnlyList<JObject>?> EditCamParameters(IReadOnlyList<JObject> receipts, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var dialog = new CamParameterEditorWindow(receipts) { Owner = this };
+        var dialog = new CamParameterEditorWindow(receipts, mcp, token) { Owner = this };
         using var registration = token.Register(() => OnUi(() => { if (dialog.IsVisible) dialog.Close(); }));
         SetActivity("Activity.Question", "parameter", waitingForUser: true);
         try { return Task.FromResult(dialog.ShowDialog() == true && !token.IsCancellationRequested ? dialog.Changes : null); }
         finally { SetActivity(token.IsCancellationRequested ? "Activity.Cancelling" : "Activity.PreparingResponse"); }
     }
 
-    private Task<QuestionAnswer?> AskUser(UserQuestion question, CancellationToken token)
+    private async Task<QuestionAnswer?> AskUser(UserQuestion question, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
+        if (PdmBrowserWindow.IsPdmQuestion(question))
+        {
+            var staged = question.DialogFlowKey == "pdm-browse";
+            var pdm = staged ? stagedPdmDialog : null;
+            if (pdm == null || !pdm.IsVisible)
+            {
+                pdm = new PdmBrowserWindow(mcp, question: question) { Owner = this };
+                if (staged) { stagedPdmDialog = pdm; pdm.Show(); }
+            }
+            else pdm.ReplaceFlowQuestion(question);
+            using var cancel = token.Register(() => OnUi(() => { if (pdm.IsVisible) pdm.Close(); }));
+            activityAwaitingApproval = true; SetActivity("Activity.Question", "document", waitingForUser: true);
+            try
+            {
+                var answer = staged ? await pdm.WaitForFlowAnswerAsync(token) : pdm.ShowDialog() == true ? pdm.Answer : null;
+                if (answer != null) RecordChat("You", question.Title + "\n" + answer.Summary);
+                return answer;
+            }
+            finally { activityAwaitingApproval = false; SetActivity(token.IsCancellationRequested ? "Activity.Cancelling" : "Activity.PreparingResponse"); }
+        }
+        if (question.DialogFlowKey == "pdm-browse")
+        {
+            if (stagedQuestionDialog == null || !stagedQuestionDialog.IsVisible)
+            {
+                stagedQuestionDialog = new QuestionWindow(question, mcp) { Owner = this, ConfirmDetailChange = ConfirmChange, DetailTrace = OnDetailTrace };
+                stagedQuestionDialog.Show();
+            }
+            else stagedQuestionDialog.ReplaceFlowQuestion(question);
+            activityAwaitingApproval = true;
+            SetActivity("Activity.Question", QuestionWindow.IconKey(question.ItemKind), waitingForUser: true);
+            try
+            {
+                var answer = await stagedQuestionDialog.WaitForFlowAnswerAsync(token);
+                if (answer != null) RecordChat("You", question.Title + "\n" + answer.Summary);
+                RecordTrace("Question", answer == null ? "User cancelled the question." : "User answered: " + answer.Summary);
+                return answer;
+            }
+            finally
+            {
+                activityAwaitingApproval = false;
+                SetActivity(token.IsCancellationRequested ? "Activity.Cancelling" : "Activity.PreparingResponse");
+            }
+        }
         var dialog = new QuestionWindow(question, mcp) { Owner = this, ConfirmDetailChange = ConfirmChange, DetailTrace = OnDetailTrace };
         using var registration = token.Register(() => OnUi(() => { if (dialog.IsVisible) dialog.Close(); }));
         activityAwaitingApproval = true;
@@ -431,13 +550,26 @@ public partial class MainWindow : Window
             var accepted = dialog.ShowDialog() == true && !token.IsCancellationRequested;
             if (accepted) RecordChat("You", question.Title + "\n" + dialog.Answer!.Summary);
             RecordTrace("Question", accepted ? "User answered: " + question.Kind : "User cancelled the question.");
-            return Task.FromResult(accepted ? dialog.Answer : null);
+            return accepted ? dialog.Answer : null;
         }
         finally
         {
             activityAwaitingApproval = false;
             SetActivity(token.IsCancellationRequested ? "Activity.Cancelling" : "Activity.PreparingResponse");
         }
+    }
+
+    private void CloseStagedQuestionDialog()
+    {
+        if (stagedPdmDialog != null)
+        {
+            var pdm = stagedPdmDialog; stagedPdmDialog = null;
+            if (pdm.IsVisible) pdm.Close();
+        }
+        if (stagedQuestionDialog == null) return;
+        var dialog = stagedQuestionDialog;
+        stagedQuestionDialog = null;
+        if (dialog.IsVisible) dialog.Close();
     }
 
     private Task<bool> ConfirmChange(JObject proposal, CancellationToken token)
@@ -507,13 +639,14 @@ public partial class MainWindow : Window
         operation = active;
         SetBusy(true);
         try { await work(active.Token); ClearErrorReview(); }
-        catch (OperationCanceledException) { if (modelStatus == "listing models") modelStatus = "cancelled"; RecordTrace("Cancelled", "Request cancelled. An interrupted MCP session may need reconnecting."); if (chatClock.IsRunning) RecordChat("System", StudioStrings.Text("Request cancelled.")); }
-        catch (Exception ex) { if (modelStatus == "listing models") modelStatus = "model listing failed"; ShowError(ex); }
+        catch (OperationCanceledException) { if (modelStatus is "listing models" or "testing AI server") modelStatus = "cancelled"; RecordTrace("Cancelled", "Request cancelled. An interrupted MCP session may need reconnecting."); if (chatClock.IsRunning) RecordChat("System", StudioStrings.Text("Request cancelled.")); }
+        catch (Exception ex) { if (modelStatus == "listing models") modelStatus = "model listing failed"; else if (modelStatus == "testing AI server") modelStatus = "AI server test failed"; ShowError(ex); }
         finally { operation = null; if (!closing) { SetBusy(false); UpdateStatus(); } }
     }
 
     private void SetBusy(bool busy)
     {
+        composerBusy = busy;
         activityAwaitingApproval = false;
         if (busy) versionSupportNotice = null;
         SetActivity(busy ? (chatClock.IsRunning ? "Activity.Thinking" : "Activity.Working") : null);
@@ -521,12 +654,8 @@ public partial class MainWindow : Window
         ConfigurationPanel.IsEnabled = !busy;
         ModelBox.IsEnabled = !busy;
         PermissionBox.IsEnabled = !busy;
-        CadModeButton.IsEnabled = CamModeButton.IsEnabled = !busy;
-        if (AttachButton.ContextMenu is { } menu) { menu.IsEnabled = !busy; if (busy) menu.IsOpen = false; }
         CamColorsSettingsSection.IsEnabled = !busy;
-        AttachButton.IsEnabled = !busy && !loadingAttachments;
-        AttachmentsPanel.IsEnabled = !busy;
-        SendButton.IsEnabled = !busy && !loadingAttachments;
+        UpdateComposerState();
         SendButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
         CancelButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
         UpdateConnectionIndicator();
@@ -535,7 +664,6 @@ public partial class MainWindow : Window
         SaveSettingsButton.IsEnabled = !busy && !TopSolidEditor.IsWorking;
         ResponseLanguageBox.IsEnabled = !busy;
         developerWindow?.UpdateConnectionState(mcp.IsConnected, busy, mcp.IsMutationInFlight);
-        ClearButton.IsEnabled = !busy && !loadingAttachments;
         CancelButton.IsEnabled = busy && !mcp.IsMutationInFlight && operation?.IsCancellationRequested != true;
     }
 
@@ -707,6 +835,27 @@ public partial class MainWindow : Window
         operation?.Cancel();
         try { await mcp.DisposeAsync(); }
         finally { provider?.Dispose(); developerTimer.Stop(); themeFollower?.Dispose(); developerWindow?.Close(); closeReady = true; _ = Dispatcher.BeginInvoke(new Action(Close)); }
+    }
+
+    internal async Task CloseForCrashAsync()
+    {
+        if (closeReady) return;
+        closeReady = true;
+        closing = true;
+        connectionTimer.Stop();
+        refreshRotation.BeginAnimation(System.Windows.Media.RotateTransform.AngleProperty, null);
+        connectionDialog?.Close();
+        operation?.Cancel();
+        try { await mcp.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(3)); }
+        catch (Exception error) { diagnosticLog.WriteException("application.crashCleanup", error, "MCP cleanup during crash exit failed."); }
+        finally
+        {
+            provider?.Dispose();
+            developerTimer.Stop();
+            themeFollower?.Dispose();
+            developerWindow?.Close();
+            Close();
+        }
     }
 
     private static IReadOnlyList<McpToolDefinition> CloneTools(IEnumerable<McpToolDefinition> tools)

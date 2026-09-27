@@ -34,7 +34,7 @@ public sealed class ChangeConfirmationWindow : Window
         }
         StudioStrings.InitializeResources(this);
         Title = StudioStrings.Get("Approval.Title");
-        Width = 700; Height = 660; MinWidth = 480; MinHeight = 390;
+        Width = 760; Height = 660; MinWidth = 540; MinHeight = 420;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         Icon = TopSolidIcons.Get("app");
@@ -45,8 +45,11 @@ public sealed class ChangeConfirmationWindow : Window
         var layout = new DockPanel();
         var footer = new DockPanel();
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var cancel = new Button { Content = StudioStrings.Get("Common.Cancel"), IsCancel = true, IsDefault = true, MinWidth = 100, Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 0, 8, 0) };
-        var approve = new Button { Content = StudioStrings.Get("Common.Approve"), MinWidth = 110, Padding = new Thickness(14, 7, 14, 7) };
+        var actionFontSize = developerMode ? 13 : 16;
+        var cancel = new Button { Content = StudioStrings.Get("Common.Cancel"), IsCancel = true, IsDefault = true, MinWidth = 110, MinHeight = 42,
+            FontSize = actionFontSize, Padding = new Thickness(16, 8, 16, 8), Margin = new Thickness(0, 0, 8, 0) };
+        var approve = new Button { Content = StudioStrings.Get("Common.Approve"), MinWidth = 120, MinHeight = 42,
+            FontSize = actionFontSize, Padding = new Thickness(16, 8, 16, 8) };
         RejectButton = cancel;
         ApproveButton = approve;
         DialogLayout.Command(cancel, "cancel"); DialogLayout.Command(approve, "approve");
@@ -56,7 +59,7 @@ public sealed class ChangeConfirmationWindow : Window
         DockPanel.SetDock(actions, Dock.Right); footer.Children.Add(actions);
         if (!developerMode)
         {
-            var scope = Text(StudioStrings.Get("Approval.EntireChange"), 12, FontWeights.Normal, new Thickness(0, 0, 12, 0));
+            var scope = Text(StudioStrings.Get("Approval.EntireChange"), 14, FontWeights.Normal, new Thickness(0, 0, 12, 0));
             scope.VerticalAlignment = VerticalAlignment.Center;
             scope.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
             footer.Children.Add(scope);
@@ -66,12 +69,12 @@ public sealed class ChangeConfirmationWindow : Window
 
         var header = new DockPanel();
         var headerIcon = tool.Contains("cam", StringComparison.OrdinalIgnoreCase) ? TopSolidIcons.Get(TopSolidIcons.OperationKey(proposal["target"])) : TopSolidIcons.ForTool(tool);
-        header.Children.Add(new Image { Source = headerIcon, Width = 24, Height = 24,
+        header.Children.Add(new Image { Source = headerIcon, Width = 36, Height = 36,
             Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center });
         var title = new StackPanel();
-        title.Children.Add(Text(StudioStrings.CurrentLanguage == "en" ? FriendlyName(tool) : StudioStrings.Get("Approval.Title"), 15, FontWeights.SemiBold));
+        title.Children.Add(Text(StudioStrings.CurrentLanguage == "en" ? FriendlyName(tool) : StudioStrings.Get("Approval.Title"), 20, FontWeights.SemiBold));
         var target = preview["target"] as JObject;
-        title.Children.Add(Text(TargetName(target), 13, FontWeights.Normal, new Thickness(0, 3, 0, 0)));
+        title.Children.Add(Text(TargetName(target), 16, FontWeights.Normal, new Thickness(0, 3, 0, 0)));
         header.Children.Add(title);
         var headerBar = DialogLayout.Toolbar(header);
         DockPanel.SetDock(headerBar, Dock.Top); layout.Children.Add(headerBar);
@@ -80,34 +83,37 @@ public sealed class ChangeConfirmationWindow : Window
         var summary = new StackPanel { Margin = new Thickness(0, 0, 12, 0) };
         if (!developerMode && tool == "topsolid_set_cam_parameter_value" && target != null && CamSummary(target) is { } camSummary)
         {
-            summary.Children.Add(Section(StudioStrings.Get("Approval.Changes"), TopSolidIcons.CamCategoryKey(proposal["target"]?["parameter"]), Properties(camSummary, localizeLabels: true, friendly: true)));
+            summary.Children.Add(Section(StudioStrings.Get("Approval.Changes"), TopSolidIcons.CamCategoryKey(proposal["target"]?["parameter"]), Properties(camSummary, localizeLabels: true, friendly: true, large: true), large: true));
             if ((bool?)target["replacesDefinition"] == true)
-                summary.Children.Add(Section(StudioStrings.Get("Approval.DefinitionChange"), "warning", Text(StudioStrings.Get("Approval.ReplacesDefinition"), 13, FontWeights.SemiBold)));
+                summary.Children.Add(Section(StudioStrings.Get("Approval.DefinitionChange"), "warning", Text(StudioStrings.Get("Approval.ReplacesDefinition"), 16, FontWeights.SemiBold), large: true));
             if (!string.IsNullOrWhiteSpace((string?)preview["effect"]))
-                summary.Children.Add(Text((string)preview["effect"]!, 12, FontWeights.Normal, new Thickness(4, 0, 4, 8)));
+                summary.Children.Add(Text((string)preview["effect"]!, 15, FontWeights.Normal, new Thickness(4, 0, 4, 8)));
             if (target["affectedDocuments"] is JArray affected && affected.Count > 1)
-                summary.Children.Add(Section(StudioStrings.Get("Approval.AffectedDocuments"), "document", Text(string.Join(", ", affected.OfType<JObject>().Select(TargetName)), 13, FontWeights.Normal)));
+                summary.Children.Add(Section(StudioStrings.Get("Approval.AffectedDocuments"), "document", Text(string.Join(", ", affected.OfType<JObject>().Select(TargetName)), 15, FontWeights.Normal), large: true));
         }
         else
         {
-        if (preview["arguments"] is JObject arguments)
+            if (preview["arguments"] is JObject arguments)
+            {
+                var changes = (JObject)arguments.DeepClone();
+                if (!developerMode && target != null)
+                    foreach (var property in changes.Properties().Where(p => p.Name == FriendlyResponsePresenter.FriendlyLabel("document") &&
+                        p.Value.Type == JTokenType.String && (string?)p.Value == TargetName(target)).ToArray()) property.Remove();
+                if (changes["units"] == null && preview["inputLengthUnits"] != null) changes["inputLengthUnits"] = preview["inputLengthUnits"]!.DeepClone();
+                summary.Children.Add(Section(StudioStrings.Get(developerMode ? "Approval.Arguments" : "Approval.Changes"), "arguments", Properties(changes, friendly: !developerMode, large: !developerMode), large: !developerMode));
+            }
+            var highlights = PreparedHighlights(target, preview["arguments"] as JObject);
+            if (highlights.HasValues)
+                summary.Children.Add(Section(StudioStrings.Get("Approval.Target"), tool, Properties(highlights, friendly: !developerMode, large: !developerMode), large: !developerMode));
+            if (!string.IsNullOrWhiteSpace((string?)preview["effect"]))
+                summary.Children.Add(Text((string)preview["effect"]!, developerMode ? 12 : 15, FontWeights.Normal, new Thickness(0, 6, 0, 12)));
+        }
+        if (developerMode)
         {
-            var changes = (JObject)arguments.DeepClone();
-            if (!developerMode && target != null)
-                foreach (var property in changes.Properties().Where(p => p.Name == FriendlyResponsePresenter.FriendlyLabel("document") &&
-                    p.Value.Type == JTokenType.String && (string?)p.Value == TargetName(target)).ToArray()) property.Remove();
-            if (changes["units"] == null && preview["inputLengthUnits"] != null) changes["inputLengthUnits"] = preview["inputLengthUnits"]!.DeepClone();
-            summary.Children.Add(Section(StudioStrings.Get(developerMode ? "Approval.Arguments" : "Approval.Changes"), "arguments", Properties(changes, friendly: !developerMode)));
+            var details = new Expander { Header = StudioStrings.Get("Approval.AllDetails"), IsExpanded = false, Margin = new Thickness(0, 8, 0, 0) };
+            details.Expanded += (_, _) => details.Content ??= Properties(preview, friendly: false);
+            summary.Children.Add(details);
         }
-        var highlights = PreparedHighlights(target, preview["arguments"] as JObject);
-        if (highlights.HasValues)
-            summary.Children.Add(Section(StudioStrings.Get("Approval.Target"), tool, Properties(highlights, friendly: !developerMode)));
-        if (!string.IsNullOrWhiteSpace((string?)preview["effect"]))
-            summary.Children.Add(Text((string)preview["effect"]!, 12, FontWeights.Normal, new Thickness(0, 6, 0, 12)));
-        }
-        var details = new Expander { Header = StudioStrings.Get("Approval.AllDetails"), IsExpanded = false, Margin = new Thickness(0, 8, 0, 0) };
-        details.Expanded += (_, _) => details.Content ??= Properties(preview, friendly: !developerMode);
-        summary.Children.Add(details);
         var review = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = summary };
         FrameworkElement reviewContent = review;
         if (developerMode)
@@ -197,14 +203,14 @@ public sealed class ChangeConfirmationWindow : Window
         return CultureInfo.InvariantCulture.TextInfo.ToTitleCase(words.Replace('_', ' '));
     }
 
-    private static FrameworkElement Section(string heading, string icon, FrameworkElement content)
+    private static FrameworkElement Section(string heading, string icon, FrameworkElement content, bool large = false)
     {
         var panel = new StackPanel();
         var header = new DockPanel { Margin = new Thickness(0, 0, 0, 7) };
         var image = new Image { Source = icon.StartsWith("topsolid_", StringComparison.Ordinal) ? TopSolidIcons.ForTool(icon) : TopSolidIcons.Get(icon),
-            Width = 20, Height = 20, Margin = new Thickness(0, 0, 7, 0) };
+            Width = large ? 28 : 20, Height = large ? 28 : 20, Margin = new Thickness(0, 0, 9, 0) };
         DockPanel.SetDock(image, Dock.Left); header.Children.Add(image);
-        var title = Text(heading, 13, FontWeights.SemiBold); title.VerticalAlignment = VerticalAlignment.Center;
+        var title = Text(heading, large ? 17 : 13, FontWeights.SemiBold); title.VerticalAlignment = VerticalAlignment.Center;
         header.Children.Add(title);
         panel.Children.Add(header); panel.Children.Add(content);
         panel.Margin = new Thickness(0, 0, 0, 14);
@@ -220,7 +226,7 @@ public sealed class ChangeConfirmationWindow : Window
         return text;
     }
 
-    private static FrameworkElement Properties(JObject values, bool localizeLabels = false, bool friendly = false)
-        => ApprovalFactsView.Create(values, friendly || localizeLabels);
+    private static FrameworkElement Properties(JObject values, bool localizeLabels = false, bool friendly = false, bool large = false)
+        => ApprovalFactsView.Create(values, friendly || localizeLabels, large);
 
 }

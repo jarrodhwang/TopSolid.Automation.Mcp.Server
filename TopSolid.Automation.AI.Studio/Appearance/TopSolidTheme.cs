@@ -39,38 +39,46 @@ public static class TopSolidTheme
         if (app == null) return;
         app.Dispatcher.VerifyAccess();
         var dark = snapshot.IsDark;
+        // TopSolid Dark palette captured from the installed TopSolid 7.20 color tables.
+        // Keep these values exact so Studio follows TopSolid instead of inventing a
+        // second dark theme. The named resources below map directly to TopSolid's
+        // Global, Title, Icons bar and Tab control groups.
         var colors = new Dictionary<string, string>
         {
             ["WindowBrush"] = dark ? "#292929" : "#F6F6FA",
-            ["WindowFrameBorderBrush"] = dark ? "#FFFFFF" : "#233149",
+            ["WindowFrameBorderBrush"] = dark ? "#3C3C46" : "#233149",
             ["SurfaceBrush"] = dark ? "#292929" : "#FFFFFF",
-            ["PanelBrush"] = dark ? "#333333" : "#E4E4EB",
+            ["PanelBrush"] = dark ? "#3D3D3D" : "#E4E4EB",
             ["BorderBrush"] = dark ? "#373737" : "#C8C8C8",
             ["TextBrush"] = dark ? "#FAFAFA" : "#000000",
-            ["MutedTextBrush"] = dark ? "#BDBDBD" : "#62626C",
+            ["MutedTextBrush"] = dark ? "#808080" : "#62626C",
             ["AccentBrush"] = dark ? "#0080D7" : "#0078D7",
+            ["GpuVramBrush"] = dark ? "#4CC9F0" : "#006B9D",
+            ["GpuSharedBrush"] = dark ? "#FFB454" : "#A95700",
+            ["GpuLoadBrush"] = dark ? "#B39CFF" : "#6546A8",
             ["AccentTextBrush"] = "#FFFFFF",
-            ["CadModeBrush"] = dark ? "#66B3FF" : "#0066B3",
-            ["CamModeBrush"] = dark ? "#FF8585" : "#B52222",
-            ["HoverBrush"] = dark ? "#006EBB" : "#DDEBFC",
+            ["CadModeBrush"] = dark ? "#9696FF" : "#0066B3",
+            ["CamModeBrush"] = dark ? "#FF9696" : "#B52222",
+            ["HoverBrush"] = dark ? "#0080DA" : "#DDEBFC",
             ["TitleTopBrush"] = dark ? "#0A0A0A" : "#464650",
             ["TitleBottomBrush"] = dark ? "#0A0A0A" : "#1E1E28",
             ["TitleTextBrush"] = "#FAFAFA",
-            ["UserMessageBrush"] = dark ? "#373737" : "#EBF7FE",
-            ["CodeBrush"] = dark ? "#202020" : "#F0F0F4",
+            ["UserMessageBrush"] = dark ? "#3D3D3D" : "#EBF7FE",
+            ["CodeBrush"] = dark ? "#1B1B14" : "#F0F0F4",
             ["DangerBrush"] = dark ? "#FF9696" : "#A4262C",
             ["SuccessBrush"] = dark ? "#96FF96" : "#23783D"
         };
-        colors["HoverBorderBrush"] = dark ? "#2B6EC9" : "#FDAF5F";
+        colors["HoverBorderBrush"] = dark ? "#825D31" : "#FDAF5F";
         colors["SelectedBorderBrush"] = dark ? "#2B6EC9" : "#7DA2CE";
-        colors["SelectionTextBrush"] = dark ? "#FAFAFA" : "#1E1E28";
+        colors["SelectionTextBrush"] = dark ? "#FFFFFF" : "#1E1E28";
         // User themes use the same names as TopSolid's theme XML. Only relevant UI colors are imported.
         var names = new Dictionary<string, string>
         {
             ["global_dialog_back"] = "WindowBrush", ["global_controledit_background"] = "SurfaceBrush",
             ["global_dialog_border"] = "BorderBrush", ["global_dialog_text"] = "TextBrush",
             ["global_title_top"] = "TitleTopBrush", ["global_title_bottom"] = "TitleBottomBrush",
-            ["global_title_text"] = "TitleTextBrush", ["global_treeview_activetop"] = "AccentBrush",
+            ["global_title_text"] = "TitleTextBrush", ["global_title_border"] = "WindowFrameBorderBrush",
+            ["global_treeview_activetop"] = "AccentBrush",
             ["global_controledit_watermarktext"] = "MutedTextBrush", ["global_activeitembackground_border"] = "HoverBorderBrush",
             ["tabcontrol_active_border"] = "SelectedBorderBrush"
         };
@@ -78,29 +86,40 @@ public static class TopSolidTheme
             foreach (var pair in names)
                 if (snapshot.Colors.TryGetValue(pair.Key, out var value)) colors[pair.Value] = value;
 
+        string Palette(string name, string fallback) => snapshot.Colors?.GetValueOrDefault(name) ?? fallback;
+
         foreach (var pair in colors)
         {
             var brush = new SolidColorBrush((Color)ColorConverter.ConvertFromString(pair.Value));
             brush.Freeze();
             app.Resources[pair.Key] = brush;
         }
-        app.Resources["CaptionControlBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? "#0A0A0A" : "#E4E4EB"));
-        app.Resources["CaptionGlyphBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? "#FFFFFF" : "#787878"));
-        app.Resources["CaptionControlBorderBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? "#FFFFFF" : "Transparent"));
-        app.Resources["CaptionHoverBorderBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? "#FFFFFF" : "#E39F58"));
-        app.Resources["ToolbarBorderBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(dark ? "#FFFFFF" : "#C8C8C8"));
-        // Match the TopSolid title, toolbar and command highlights; the chat surfaces stay quiet.
+        app.Resources["CaptionControlBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Palette("iconsbar_active", dark ? "#292929" : "#E4E4EB")));
+        app.Resources["CaptionGlyphBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Palette("iconsbar_text", dark ? "#DBDBDB" : "#787878")));
+        app.Resources["CaptionControlBorderBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString("Transparent"));
+        app.Resources["CaptionHoverBorderBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Palette("global_activeitembackground_border", dark ? "#825D31" : "#E39F58")));
+        // The rail and content toolbar share a quiet TopSolid dialog separator.
+        // It must remain visible against the #292929 surface without becoming a white keyline.
+        app.Resources["ToolbarBorderBrush"] = new SolidColorBrush((Color)ColorConverter.ConvertFromString(Palette("global_dialog_border", dark ? "#373737" : "#C8C8C8")));
+        // Match TopSolid's title, icons bar and tab-control groups exactly.
         app.Resources["TitleGradientBrush"] = Gradient(colors["TitleTopBrush"], colors["TitleBottomBrush"]);
-        app.Resources["CaptionHoverGradientBrush"] = Gradient("#FFD6B5", "#E39F58");
-        app.Resources["CaptionPressedGradientBrush"] = Gradient("#FEC288", "#D2873E");
-        string Palette(string name, string fallback) => snapshot.Colors?.GetValueOrDefault(name) ?? fallback;
-        app.Resources["ToolbarGradientBrush"] = Gradient(Palette("iconsbar_toolstrip_background", dark ? "#0A0A0A" : "#FAFAFF"), Palette("iconsbar_background_right", dark ? "#161616" : "#E4E4EB"));
-        app.Resources["RailGradientBrush"] = Gradient(Palette("iconsbar_background_left", dark ? "#0A0A0A" : "#FAFAFF"), Palette("iconsbar_background_right", dark ? "#111111" : "#E4E4EB"), horizontal: true);
-        app.Resources["ButtonGradientBrush"] = Gradient(Palette("tabcontrol_up", dark ? "#3D3D3D" : "#FCFCFC"), Palette("tabcontrol_down", dark ? "#292929" : "#D9D9D9"));
-        // TopSolid Dark uses blue command feedback. Classic retains the native peach/orange command highlight.
-        app.Resources["ToolHoverGradientBrush"] = Gradient(dark ? "#0080D7" : "#FFFFFF", dark ? "#006EBB" : "#FFD9BB");
-        app.Resources["ToolPressedGradientBrush"] = Gradient(dark ? "#006EBB" : "#FFD9BB", dark ? "#005A9E" : "#FDAF5F");
-        app.Resources["SelectionGradientBrush"] = Gradient(Palette("tabcontrol_active_up", dark ? "#0080D7" : "#EBF7FE"), Palette("tabcontrol_active_down", dark ? "#006EBB" : "#9FD1ED"));
+        app.Resources["CaptionHoverGradientBrush"] = Gradient(dark ? Palette("global_activeitembackground_top", "#4A300F") : "#FFD6B5", dark ? Palette("global_activeitembackground_bottom", "#221403") : "#E39F58");
+        app.Resources["CaptionPressedGradientBrush"] = Gradient(dark ? Palette("global_activeitembackground_bottom", "#221403") : "#FEC288", dark ? Palette("global_activeitembackground_top", "#4A300F") : "#D2873E");
+        // The content toolbar sits on the dialog surface; reserve true black for
+        // the title bar itself.
+        app.Resources["ToolbarGradientBrush"] = Gradient(
+            dark ? Palette("global_dialog_back", "#292929") : Palette("iconsbar_toolstrip_background", "#FAFAFF"),
+            dark ? Palette("global_dialog_back", "#292929") : Palette("iconsbar_background_right", "#E4E4EB"));
+        // The navigation rail is part of the dialog surface. Only the title and
+        // toolbar use TopSolid's black Icons bar background.
+        app.Resources["RailGradientBrush"] = Gradient(
+            dark ? Palette("global_dialog_back", "#292929") : Palette("iconsbar_background_left", "#FAFAFF"),
+            dark ? Palette("global_dialog_back", "#292929") : Palette("iconsbar_background_right", "#E4E4EB"),
+            horizontal: true);
+        app.Resources["ButtonGradientBrush"] = Gradient(Palette("tabcontrol_up", dark ? "#292929" : "#FCFCFC"), Palette("tabcontrol_down", dark ? "#292929" : "#D9D9D9"));
+        app.Resources["ToolHoverGradientBrush"] = Gradient(Palette("global_activeitembackground_top", dark ? "#4A300F" : "#FFFFFF"), Palette("global_activeitembackground_bottom", dark ? "#221403" : "#FFD9BB"));
+        app.Resources["ToolPressedGradientBrush"] = Gradient(Palette("global_activeitembackground_bottom", dark ? "#221403" : "#FFD9BB"), Palette("global_activeitembackground_top", dark ? "#4A300F" : "#FDAF5F"));
+        app.Resources["SelectionGradientBrush"] = Gradient(Palette("tabcontrol_active_up", dark ? "#0080D7" : "#EBF7FE"), Palette("tabcontrol_active_down", dark ? "#0080D7" : "#9FD1ED"));
         // Installed 7.20 ThemeColors: Classic blue/grey gradient; Dark uses #3D3D3D
         // at both ends (the later native theme migration supersedes #353535).
         app.Resources["ViewportGradientBrush"] = Gradient(snapshot.Colors?.GetValueOrDefault("systemcolors_documentbackgroundtop") ?? (dark ? "#3D3D3D" : "#4A6597"),
@@ -170,7 +189,7 @@ public static class TopSolidTheme
             var captionText = Current.Colors?.GetValueOrDefault("global_title_text") ?? "#FAFAFA";
             var captionColor = ToColorRef(caption);
             var textColor = ToColorRef(captionText);
-            var frame = Current.IsDark ? "#101827" : "#233149";
+            var frame = Current.Colors?.GetValueOrDefault("global_title_border") ?? (Current.IsDark ? "#3C3C46" : "#233149");
             var frameColor = ToColorRef(frame);
             _ = DwmSetWindowAttribute(handle, 34, ref frameColor, sizeof(int));
             _ = DwmSetWindowAttribute(handle, 35, ref captionColor, sizeof(int));

@@ -35,6 +35,7 @@ internal static class DialogThemeUiTests
                     var header = Descendants<Border>(error).Single(b => b.Style == error.FindResource("DialogToolbar"));
                     Check.True(ReferenceEquals(expected, header.Background), "An open dialog retained the previous toolbar palette");
                     Check.Equal(dark ? "#FF292929" : "#FFF6F6FA", error.Background.ToString(), "Dialog background did not follow theme");
+                    if (dark) VerifyTopSolidDarkPalette();
                     Check.Equal(1, Descendants<WindowTitleBar>(error).Count(), "Theme refresh duplicated the caption");
                     render(error, "error-" + (dark ? "dark" : "light") + ".png");
                 }
@@ -44,7 +45,7 @@ internal static class DialogThemeUiTests
                 error.Width = error.MinWidth; error.Height = error.MinHeight; await Layout(error);
                 Descendants<Expander>(error).Single().IsExpanded = true; await Layout(error);
                 render(error, "error-ko-minimum.png");
-                var custom = new Dictionary<string, string> { ["global_dialog_back"] = "#20252A", ["iconsbar_toolstrip_background"] = "#324350", ["iconsbar_background_right"] = "#253744", ["tabcontrol_up"] = "#405060", ["tabcontrol_down"] = "#203040" };
+                var custom = new Dictionary<string, string> { ["global_dialog_back"] = "#324350", ["iconsbar_toolstrip_background"] = "#101010", ["iconsbar_background_right"] = "#253744", ["tabcontrol_up"] = "#405060", ["tabcontrol_down"] = "#203040" };
                 TopSolidTheme.Apply(new(true, "Workshop", "fixture", custom)); await Layout(error);
                 Check.Equal(Color.FromRgb(50, 67, 80), ((LinearGradientBrush)error.FindResource("ToolbarGradientBrush")).GradientStops[0].Color, "Custom TopSolid toolbar palette was discarded");
                 Check.Equal(Color.FromRgb(64, 80, 96), ((LinearGradientBrush)error.FindResource("ButtonGradientBrush")).GradientStops[0].Color, "Custom command palette was discarded");
@@ -113,6 +114,23 @@ internal static class DialogThemeUiTests
         Check.True(caption.ActualHeight == 34 && CaptionClose(window).IsVisible, "Shared caption has no accessible close action");
         var content = (FrameworkElement)window.Content;
         Check.True(content.TransformToAncestor(window).Transform(new Point()).Y >= 34, "Native drag area overlaps dialog controls");
+    }
+
+    private static void VerifyTopSolidDarkPalette()
+    {
+        static Color Brush(string key) => ((SolidColorBrush)Application.Current.FindResource(key)).Color;
+        static Color Stop(string key, int index) => ((LinearGradientBrush)Application.Current.FindResource(key)).GradientStops[index].Color;
+        Check.Equal(Color.FromRgb(41, 41, 41), Brush("WindowBrush"), "Dark window color drifted from TopSolid");
+        Check.Equal(Color.FromRgb(60, 60, 70), Brush("WindowFrameBorderBrush"), "Dark title border drifted from TopSolid");
+        Check.Equal(Color.FromRgb(55, 55, 55), Brush("BorderBrush"), "Dark dialog border drifted from TopSolid");
+        Check.Equal(Color.FromRgb(55, 55, 55), Brush("ToolbarBorderBrush"), "Dark rail and toolbar border drifted from TopSolid");
+        Check.Equal(Color.FromRgb(0, 128, 215), Brush("AccentBrush"), "Dark active color drifted from TopSolid");
+        Check.Equal(Color.FromRgb(10, 10, 10), Stop("TitleGradientBrush", 0), "Dark title background drifted from TopSolid");
+        Check.Equal(Color.FromRgb(41, 41, 41), Stop("ToolbarGradientBrush", 0), "Dark content toolbar must use the dialog background");
+        Check.Equal(Color.FromRgb(41, 41, 41), Stop("RailGradientBrush", 0), "Dark navigation rail must use the dialog background");
+        Check.Equal(Color.FromRgb(41, 41, 41), Stop("RailGradientBrush", 1), "Dark navigation rail must use the dialog background");
+        Check.Equal(Color.FromRgb(41, 41, 41), Stop("ButtonGradientBrush", 0), "Dark tab-control background drifted from TopSolid");
+        Check.Equal(Color.FromRgb(0, 128, 215), Stop("SelectionGradientBrush", 0), "Dark active-tab color drifted from TopSolid");
     }
 
     private static Button CaptionClose(Window window) => Descendants<Button>(Descendants<WindowTitleBar>(window).Single()).Single(b => AutomationProperties.GetName(b) == StudioStrings.Get("Window.Close"));

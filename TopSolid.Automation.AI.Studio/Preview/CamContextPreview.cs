@@ -9,8 +9,30 @@ namespace TopSolid.Automation.AI.Studio.Preview;
 /// <summary>Normalize the native organized CAM export. Use exporter-owned category roots, never user names.</summary>
 internal static class CamContextPreview
 {
+    private const long MaximumGlbFileBytes = uint.MaxValue;
     internal static string WorkerPath => Path.Combine(AppContext.BaseDirectory,"DracoPreview","TopSolid.DracoPreview.exe");
     internal static bool IsAvailable => File.Exists(WorkerPath);
+    private static int EffectiveMaximumTriangles()
+    {
+        var available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        if (available <= 0) return TopSolid.Automation.Mcp.Contracts.GraphicPreviewQuality.MaximumCamTriangles;
+        // Native CAM decoding temporarily holds decoded positions, normals,
+        // indices, WPF meshes and GPU upload buffers. Reserve only one third of
+        // the reported process budget for this work and keep the absolute cap.
+        var estimated = Math.Max(1L, available / 3) / 320;
+        return (int)Math.Clamp(estimated, 2_000_000L,
+            (long)TopSolid.Automation.Mcp.Contracts.GraphicPreviewQuality.MaximumCamTriangles);
+    }
+    private static long EffectiveMaximumDecodedBytes()
+    {
+        var available = GC.GetGCMemoryInfo().TotalAvailableMemoryBytes;
+        if (available <= 0) return TopSolid.Automation.Mcp.Contracts.GraphicPreviewQuality.MaximumGlbBytes;
+        // The source file is disk-backed; only the temporary decoded CAM buffer
+        // is bounded here. Use the process-visible RAM budget instead of a fixed
+        // 512 MB ceiling, while leaving room for the exporter, scene variants and
+        // GPU upload. Keep the byte[]/MemoryStream path below Int32.MaxValue.
+        return Math.Clamp(available / 3, 128L << 20, (long)int.MaxValue - (64L << 20));
+    }
     internal sealed record Scenes(PreviewScene Part, PreviewScene Work, PreviewScene MachinePart, PreviewScene Machine,
         PreviewScene? Original, PreviewScene? MachineOriginal, bool HasRemaining)
     {
@@ -30,16 +52,19 @@ internal static class CamContextPreview
             : machine ? stock == CamStockMode.Remaining ? Machine : MachinePart : stock == CamStockMode.Remaining ? Work : Part;
     }
 
-    internal static async Task<Scenes> ReadAsync(string path,CancellationToken token)
+    internal static async Task<Scenes> ReadAsync(string path, CancellationToken token, IProgress<PreviewLoadProgress>? progress = null)
     {
-        try { return await Task.Run(() => ReadCoreAsync(path, token), token).ConfigureAwait(false); }
+        try { return await Task.Run(() => ReadCoreAsync(path, token, progress), token).ConfigureAwait(false); }
         catch (Exception error) when (error is JsonException or ArgumentException or InvalidCastException or OverflowException or IndexOutOfRangeException or NullReferenceException or System.ComponentModel.Win32Exception)
         { throw new InvalidDataException("Invalid native CAM display data.", error); }
     }
 
-    private static async Task<Scenes> ReadCoreAsync(string path,CancellationToken token)
+    private static async Task<Scenes> ReadCoreAsync(string path, CancellationToken token, IProgress<PreviewLoadProgress>? progress)
     {
-        if (!IsAvailable || new FileInfo(path).Length > GlbPreviewReader.MaximumBytes) throw new InvalidDataException("CAM context decoder unavailable or input exceeds its limit.");
+        void Report(string stage, double fraction) => progress?.Report(new PreviewLoadProgress(stage, fraction));
+        Report("Preview.Stage.Metadata", .30);
+        var fileLength = new FileInfo(path).Length;
+        if (!IsAvailable || fileLength < 28 || fileLength > MaximumGlbFileBytes) throw new InvalidDataException("CAM context decoder unavailable or input exceeds the GLB format limit.");
         using var input=new BinaryReader(File.OpenRead(path));
         if(input.ReadUInt32()!=0x46546c67 || input.ReadUInt32()!=2 || input.ReadUInt32()!=input.BaseStream.Length) throw new InvalidDataException("Invalid CAM GLB.");
         var jsonLength=input.ReadInt32();
@@ -47,12 +72,15 @@ internal static class CamContextPreview
         JObject root;
         using(var reader=new JsonTextReader(new StringReader(Encoding.UTF8.GetString(input.ReadBytes(jsonLength)))) {MaxDepth=64})
             root=JObject.Load(reader,new JsonLoadSettings {DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error});
-        var binaryLength=input.ReadInt32(); if(binaryLength<0 || input.ReadUInt32()!=0x004e4942 || binaryLength!=input.BaseStream.Length-input.BaseStream.Position) throw new InvalidDataException("Invalid CAM buffer.");
+        Report("Preview.Stage.Metadata", .38);
+        var binaryLength=(long)input.ReadUInt32(); if(input.ReadUInt32()!=0x004e4942 || binaryLength!=input.BaseStream.Length-input.BaseStream.Position) throw new InvalidDataException("Invalid CAM buffer.");
         var binaryStart=input.BaseStream.Position;
         if(root["buffers"] is not JArray {Count:1} buffers || buffers[0]["uri"]!=null) throw new InvalidDataException("External CAM buffers are not allowed.");
         var nodes=root["nodes"] as JArray ?? throw new InvalidDataException("Missing CAM nodes.");
         var meshes=root["meshes"] as JArray ?? throw new InvalidDataException("Missing CAM meshes.");
-        if(nodes.Count>2048 || meshes.Count>2048) throw new InvalidDataException("CAM context exceeds its limit.");
+        if (nodes.Count > TopSolid.Automation.Mcp.Contracts.GraphicPreviewQuality.MaximumPreviewNodes ||
+            meshes.Count > TopSolid.Automation.Mcp.Contracts.GraphicPreviewQuality.MaximumPreviewMeshes)
+            throw new InvalidDataException("CAM context exceeds its limit.");
         var sourceScene=(JObject)root["scenes"]![(int?)root["scene"]??0]!;
         var categories=(sourceScene["nodes"] as JArray)?.Values<int>().Select(i=>(JObject)nodes[i]).SingleOrDefault(n=>(string?)n["name"]=="EntityFilterTypes")
             ?? throw new InvalidDataException("No native CAM display categories.");
@@ -102,6 +130,7 @@ internal static class CamContextPreview
             foreach(var child in nodes[index]["children"] as JArray??[]) Visit((int)child,depth+1);
         }
         var primitives=usedMeshes.Order().SelectMany(i=>((JArray)meshes[i]["primitives"]!).OfType<JObject>()).Where(p=>((int?)p["mode"]??4)==4).ToArray();
+        Report("Preview.Stage.Decode", .45);
         var directory=Path.Combine(Path.GetTempPath(),"TopSolid-Studio-draco-"+Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
         var request=Path.Combine(directory,"request.bin");var decoded=Path.Combine(directory,"decoded.bin");
         try
@@ -136,6 +165,7 @@ internal static class CamContextPreview
                 var message=await errors.ConfigureAwait(false);
                 if(process.ExitCode!=0) throw new InvalidDataException("CAM decode failed: "+message);
             }
+            Report("Preview.Stage.Decode", .70);
             return await Task.Run(()=>Build(),token).ConfigureAwait(false);
         }
         finally
@@ -149,6 +179,7 @@ internal static class CamContextPreview
         {
             using var reader=new BinaryReader(File.OpenRead(decoded));if(reader.ReadInt32()!=primitives.Length) throw new InvalidDataException("CAM decode count mismatch.");
             using var data=new MemoryStream();var views=new JArray();var accessors=new JArray();
+            var maximumDecodedBytes = EffectiveMaximumDecodedBytes();
             foreach(var primitive in primitives)
             {
                 token.ThrowIfCancellationRequested();
@@ -165,33 +196,52 @@ internal static class CamContextPreview
             foreach(var material in (root["materials"] as JArray??[]).OfType<JObject>())
             {material.Remove("extensions");material.Remove("normalTexture");material.Remove("occlusionTexture");material.Remove("emissiveTexture");(material["pbrMetallicRoughness"] as JObject)?.Remove("baseColorTexture");(material["pbrMetallicRoughness"] as JObject)?.Remove("metallicRoughnessTexture");}
             root["scene"]=0;
-            var partScene = Scene(machined, stockMeshes);
-            var stockScene = stockMeshes.Count == 0 ? null : Scene(machined, designMeshes).AsStockOverlay();
-            var components = new Dictionary<int, PreviewScene>();
-            var machineScene = Scene(machine.Concat(categoryIds.Where(i => (string?)nodes[i]["name"] == "Environment")).ToArray(), nodeScene: (i, scene) => components.Add(i, scene));
-            var visibility = MachineVisibility.FromExport(nodes, machine[0], components);
-            var originalScene = originalMeshes.Count == 0 ? null : Scene(original).AsStockOverlay();
-            return new Scenes(partScene, PreviewScene.Combine(partScene, stockScene), PreviewScene.Combine(partScene, machineScene), PreviewScene.Combine(partScene, machineScene, stockScene),
-                originalScene == null ? null : PreviewScene.Combine(partScene, originalScene),
-                originalScene == null ? null : PreviewScene.Combine(partScene, machineScene, originalScene), stockScene != null)
+            var decodedBytes = data.ToArray();
+            if (decodedBytes.LongLength > maximumDecodedBytes) throw new InvalidDataException("Decoded CAM buffer exceeds the available memory budget.");
+            var maximumTriangles = EffectiveMaximumTriangles();
+            var machineComponents = new System.Collections.Concurrent.ConcurrentDictionary<int, PreviewScene>();
+            var partTask = Task.Run(() => Scene(machined, decodedBytes, stockMeshes, progressStart: .72, progressWeight: .08), token);
+            Task<PreviewScene?> stockTask = stockMeshes.Count == 0
+                ? Task.FromResult<PreviewScene?>(null)
+                : Task.Run<PreviewScene?>(() => Scene(machined, decodedBytes, designMeshes, progressStart: .80, progressWeight: .06).AsStockOverlay(), token);
+            var machineTask = Task.Run(() => Scene(machine.Concat(categoryIds.Where(i => (string?)nodes[i]["name"] == "Environment")).ToArray(),
+                decodedBytes, nodeScene: (i, scene) => machineComponents[i] = scene, progressStart: .70, progressWeight: .20), token);
+            Task<PreviewScene?> originalTask = originalMeshes.Count == 0
+                ? Task.FromResult<PreviewScene?>(null)
+                : Task.Run<PreviewScene?>(() => Scene(original, decodedBytes, progressStart: .86, progressWeight: .08).AsStockOverlay(), token);
+            Task.WaitAll([partTask, stockTask, machineTask, originalTask], token);
+            var partScene = partTask.Result;
+            var stockScene = stockTask.Result;
+            var machineScene = machineTask.Result;
+            var visibility = MachineVisibility.FromExport(nodes, machine[0], machineComponents, maximumTriangles);
+            var originalScene = originalTask.Result;
+            Report("Preview.Stage.Build", .96);
+            return new Scenes(partScene, PreviewScene.CombineWithLimit(maximumTriangles, partScene, stockScene),
+                PreviewScene.CombineWithLimit(maximumTriangles, partScene, machineScene),
+                PreviewScene.CombineWithLimit(maximumTriangles, partScene, machineScene, stockScene),
+                originalScene == null ? null : PreviewScene.CombineWithLimit(maximumTriangles, partScene, originalScene),
+                originalScene == null ? null : PreviewScene.CombineWithLimit(maximumTriangles, partScene, machineScene, originalScene), stockScene != null)
                 { MachineElements = visibility, RemainingOnly = stockScene, OriginalOnly = originalScene };
             int Attribute(int count,int components,int type)
             {
-                var length=checked(count*components*4);if(data.Length+length>GlbPreviewReader.MaximumBytes) throw new InvalidDataException("Decoded CAM buffer exceeds limit.");
+                var length=checked(count*components*4);if(data.Length+length>EffectiveMaximumDecodedBytes()) throw new InvalidDataException("Decoded CAM buffer exceeds the available memory budget.");
                 var bytes=reader.ReadBytes(length);if(bytes.Length!=length) throw new InvalidDataException("Truncated CAM decode.");
                 var view=views.Count;views.Add(new JObject {["buffer"]=0,["byteOffset"]=data.Length,["byteLength"]=length});data.Write(bytes);
                 var accessor=accessors.Count;accessors.Add(new JObject {["bufferView"]=view,["componentType"]=type,["count"]=count,["type"]=components==1?"SCALAR":"VEC3"});return accessor;
             }
-            PreviewScene Scene(int[] roots, HashSet<int>? excluded = null, Action<int, PreviewScene>? nodeScene = null)
+            PreviewScene Scene(int[] roots, byte[] decoded, HashSet<int>? excluded = null, Action<int, PreviewScene>? nodeScene = null,
+                double progressStart = .58, double progressWeight = .38)
             {
                 var sceneRoot = (JObject)root.DeepClone();
                 sceneRoot["scenes"]=new JArray(new JObject {["nodes"]=new JArray(roots)});
                 foreach (var i in excluded ?? []) sceneRoot["meshes"]![i]!["primitives"] = new JArray();
                 var json=Encoding.UTF8.GetBytes(sceneRoot.ToString(Formatting.None));var padded=(json.Length+3)&~3;
                 using var output=new MemoryStream();using var writer=new BinaryWriter(output);
-                writer.Write(0x46546c67);writer.Write(2);writer.Write(checked(28+padded+(int)data.Length));writer.Write(padded);writer.Write(0x4e4f534a);writer.Write(json);
-                for(var i=json.Length;i<padded;i++)writer.Write((byte)32);writer.Write((int)data.Length);writer.Write(0x004e4942);data.Position=0;data.CopyTo(output);
-                return GlbPreviewReader.Read(output.ToArray(),token,nativeColors:true,zUp:true,nodeScene:nodeScene);
+                writer.Write(0x46546c67);writer.Write(2);writer.Write(checked(28+padded+decoded.Length));writer.Write(padded);writer.Write(0x4e4f534a);writer.Write(json);
+                for(var i=json.Length;i<padded;i++)writer.Write((byte)32);writer.Write(decoded.Length);writer.Write(0x004e4942);writer.Write(decoded);
+                return GlbPreviewReader.Read(output.ToArray(), token, nativeColors: true, zUp: true,
+                    nodeScene: nodeScene, maximumTriangles: maximumTriangles,
+                    progress: fraction => Report("Preview.Stage.Build", progressStart + progressWeight * fraction));
             }
         }
     }

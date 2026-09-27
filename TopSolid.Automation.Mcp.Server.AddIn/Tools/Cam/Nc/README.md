@@ -8,4 +8,6 @@ Registered tools:
 - `topsolid_generate_nc_for_selection` — requires explicit confirmation.
 - `topsolid_export_nc_file` — requires explicit confirmation.
 
-API coverage is generated from the machine-local SDK/reference cache and is not published here. See the root [validation report](../../../../VALIDATION.md) for source contracts and runtime limits.
+See the [current catalog](../../../../docs/automation/TOOL-CATALOG.md) and [Automation working model](../../../../docs/automation/WORKING-MODEL.md) for source contracts and workflow boundaries.
+
+Selected-operation generation requires at least **7.18.400.240**, the documented introduction of `INCPostProcessor.GenerateNCCodesForSelectionWithOptions`. The adapter declares that precise floor. Generation, exporting an exact returned NC entity to the user's chosen path, and document saving are separate effects. Retain native logs and receipts; a successful file generation/export is not machine execution or machining safety validation.

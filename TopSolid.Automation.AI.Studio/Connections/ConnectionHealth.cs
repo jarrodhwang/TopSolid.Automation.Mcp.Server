@@ -32,16 +32,19 @@ public sealed class ConnectionHealth
     {
         if (conditions.GetValueOrDefault(component)?.PendingSince != null) Remove(component);
     }
-    public void Tick(DateTimeOffset now, TimeSpan slowAfter)
+    public void Tick(DateTimeOffset now, TimeSpan slowAfter, TimeSpan? aiSlowAfter = null)
     {
         var changed = false;
         foreach (var entry in conditions.Values.ToArray())
-            if (entry.PendingSince is { } since && now - since >= slowAfter && entry.Severity == ConnectionSeverity.Pending)
+        {
+            var threshold = entry.Component is "Ai" or "AiRuntime" ? aiSlowAfter ?? slowAfter : slowAfter;
+            if (entry.PendingSince is { } since && now - since >= threshold && entry.Severity == ConnectionSeverity.Pending)
             {
                 conditions[entry.Component] = entry with { Severity = ConnectionSeverity.Warning,
                     MessageKey = entry.Component switch { "Mcp" => "Health.McpSlow", "TopSolid" => "Health.TopSolidStarting", _ => "Health.AiSlow" } };
                 changed = true;
             }
+        }
         if (changed) Changed?.Invoke();
     }
     public void CancelPending()

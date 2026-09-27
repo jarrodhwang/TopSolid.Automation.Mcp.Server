@@ -2,6 +2,8 @@
 
 The Studio workflow treats color as the geometry exchange contract between AI planning and an existing CAM method. With CAM mode enabled, **“이 부품 형상 분석해줘”** resolves the exact document, workpiece and machining stage; analyzes verified facts against registered methods; opens a local colored preview with process proposals; applies reviewed preparation colors; and opens a separate method execution confirmation. Manual color preparation remains an advanced workflow.
 
+With no registered methods, the same analysis request instead uses the configured Studio color palette and the independent color review/apply workflow. It requires neither a method-execution tool nor a method-confirmation callback. Face review loads verified native face meshes, paints proposed roles locally, supports original comparison and exclusion, then applies only after review and Access approval. Missing face mapping blocks application; unmodifiable geometry stays excluded with its native reason. This does not save, execute methods, or create NC. A missing preview add-in or an unmodifiable included workpiece remains a native prerequisite, not a reason to request method registration. Oversized read pages are retried at smaller sizes without splitting reviewed write batches.
+
 ## Registration and user flow
 
 Settings → CAM Colors → CAM method registrations stores up to 32 methods in `cam-methods.json` alongside Studio settings. **PDM explorer** opens one icon tree: Projects / Libraries → project or library → folders → documents. Expand folders to read bounded pages; **Load more** retains native offsets even when a page contains no methods. Only CAM method documents can be selected. Browsing does not open documents. Selecting an unloaded method opens it through the existing Access approval policy, then verifies the saved PDM object and exact document revision. Registration does not execute the method. The expandable identity section also supports an explicit PDM identity. The native method document must remain available for verification and execution.
@@ -45,17 +47,19 @@ The installed `ExecuteMethod` API does not accept a typed workpiece-selection bi
 
 Per-process recoloring is planned independently. Changed lookup colors after an associative, deferred or uncalculated prior step are conservatively blocked. For a previously calculated, non-associative sequence, reviewed recoloring can proceed through a separate modeling transaction, then machining execution. Same-color steps do not imply new geometry authorization.
 
-## Exact face preview and deployment
+## Automation API geometry analysis
 
-`TopSolid.Automation.CamPreview.AddIn` reads existing native face display facets, exact labels and definition-to-document transforms on TopSolid's UI thread. It does not regenerate display items, start modifications, switch stages, save or execute commands. The server verifies document/workpiece/face identity, before/after fingerprints and native bounds, then includes original colors. An ordinary GLB or an inferred mesh index is never used as a native face mapping.
+`CamColorGeometry` uses TopSolid Automation API `IShapes` calls to enumerate native faces and collect each face's surface type, area, bounds, adjacency, vertices, surface parameters/samples, edge curve types and lengths, plus available plane/cylinder/sphere dimensions. The AI receives a compacted subset of these API facts for classification; the review table exposes face surface type, area, radius/length, boundary edge count and adjacent-face count. The selected row displays its API-derived bounds.
 
-The private `topsolid/graphicPreview` transport uses format `cam-faces-v1`; mesh bytes never enter model history. The current-user-only pipe is pinned to the selected TopSolid PID. Protocol 1 and exact native assembly version must match. Unavailable faces retain their native identity and exclusion reason, not synthetic mesh geometry. Original face overrides survive whole-shape recoloring in the local preview, matching native appearance behavior.
+Face identity and geometry fingerprints come from the native Automation API receipt. Before coloring, the server re-reads each exact target and compares its identity, geometry fingerprint and original color. Face colors are applied through `IShapes.CreateColoringOperation`, then verified by native RGB readback. A 3D shaded face mesh is not required for analysis, review or color application.
 
-Limits: 20 inspected targets/page, 64 targets/model proposal, 32 faces/preview transfer, 250,000 triangles and 750,000 vertices/transfer, 64 MB transfer size, the existing renderer scene limit, and **256 faces / 32 whole entities per reviewed application**. Geometry analysis currently requires a complete workpiece inventory of at most 512 entries. Larger workpieces require an explicitly narrowed/split review; no silent application batching. Faceted workpieces without a verified native preparation-face reference are rejected.
+The custom `CamPreview.AddIn`, named-pipe bridge and `DisplayItem` mesh extraction have been removed. Its registration-certificate path is no longer part of the workflow. The available official Automation API material does not establish whether that separate certificate is ADS-exclusive, so the Studio no longer depends on or makes a claim about it. The review shows per-face API facts and bounds rather than shaded per-face tessellation.
 
-Build/publish includes `CamPreviewAddIn` with the helper DLL, Newtonsoft.Json, installer and [registration instructions](../../TopSolid.Automation.CamPreview.AddIn/README.md). The external helper needs a TOPSOLID-issued developer add-in registration certificate. This is separate from the customer's TopSolid license and AI API key. No certificate is generated or bypassed. Missing/unloaded/mismatched helpers show a reason and block exact-face preparation.
+Limits: 20 inspected targets/page, 64 targets/model proposal, **256 faces / 32 whole entities per reviewed application**, and a complete workpiece inventory of at most 512 entries. Larger workpieces require an explicitly narrowed review; no silent application batching. Faceted workpieces without a verified native preparation-face reference are rejected.
 
 ## Validation on 2026-09-20
+
+The validation below records the earlier per-face display-mesh prototype. That helper has since been removed; current review and apply no longer depend on it.
 
 - Release solution and configured Debug Studio/server builds: zero warnings/errors.
 - Release publish completed in `artifacts/cam-automation-publish`; packaged helper hash matches the built DLL, with installer, README and Newtonsoft.Json present. This is packaging evidence, not native add-in loading.

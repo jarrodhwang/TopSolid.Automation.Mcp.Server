@@ -5,7 +5,6 @@ using System.Windows.Controls;
 using System.Windows.Data;
 using Newtonsoft.Json.Linq;
 using TopSolid.Automation.AI.Studio.Localization;
-using TopSolid.Automation.AI.Studio.Mcp;
 using TopSolid.Automation.AI.Studio.Preview;
 using TopSolid.Automation.Mcp.Contracts;
 
@@ -14,16 +13,13 @@ namespace TopSolid.Automation.AI.Studio;
 internal sealed class CamAutomationReviewWindow : Window, IDisposable
 {
     private readonly GraphicPreviewPane preview = new(null, null, localOnly: true);
-    private readonly CancellationTokenSource lifetime = new();
     private readonly CamAutomationPlan plan;
     private readonly ObservableCollection<ProcessRow> rows;
     private readonly DataGrid processes = new();
     private readonly DataGrid targets;
-    private CamFaceGeometry? geometry;
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(6) };
-    private readonly CheckBox original = new() { Margin = new Thickness(6) };
     internal CamAutomationPlan? Result { get; private set; }
-    internal CamAutomationReviewWindow(CamAutomationPlan source, IReadOnlyList<CamMethodDefinition> methods, IGraphicPreviewClient client)
+    internal CamAutomationReviewWindow(CamAutomationPlan source, IReadOnlyList<CamMethodDefinition> methods)
     {
         plan = source.Snapshot(); rows = new(plan.Steps.Select(s => new ProcessRow(s)));
         CamUi.Window(this, "Cam.Review", 1260, 840);
@@ -37,8 +33,9 @@ internal sealed class CamAutomationReviewWindow : Window, IDisposable
         recommend.IsEnabled = proceed.IsEnabled = false;
         var layout = new Grid(); layout.ColumnDefinitions.Add(new() { Width = new GridLength(1.15, GridUnitType.Star) }); layout.ColumnDefinitions.Add(new()); root.Children.Add(layout);
         var view = new DockPanel { Margin = new Thickness(0, 0, 10, 0) }; layout.Children.Add(view);
-        original.Content = StudioStrings.Get("Cam.CompareOriginal"); original.Checked += (_, _) => Render(); original.Unchecked += (_, _) => Render();
-        DockPanel.SetDock(original, Dock.Top); view.Children.Add(original); view.Children.Add(preview);
+        status.SetResourceReference(ForegroundProperty,"MutedTextBrush");
+        preview.UseApiGeometryBounds();
+        DockPanel.SetDock(preview, Dock.Top); view.Children.Add(preview);
         var review = new DockPanel(); Grid.SetColumn(review, 1); layout.Children.Add(review);
         var toolbar = new WrapPanel(); DockPanel.SetDock(toolbar, Dock.Top); review.Children.Add(toolbar);
         toolbar.Children.Add(CamUi.Button("Cam.Up", () => Move(-1))); toolbar.Children.Add(CamUi.Button("Cam.Down", () => Move(1)));
@@ -53,6 +50,7 @@ internal sealed class CamAutomationReviewWindow : Window, IDisposable
         }));
         targets = new DataGrid { AutoGenerateColumns = false, CanUserAddRows = false, CanUserDeleteRows = false, SelectionMode = DataGridSelectionMode.Extended, MinHeight = 170 };
         CamColorControls.Apply(targets);
+        targets.SelectionChanged += (_, _) => ShowTargetBounds();
         var details = new Expander { Header = StudioStrings.Get("Cam.GeometryContract"), Content = targets, IsExpanded = false, MaxHeight = 330, Margin = new Thickness(0, 8, 0, 0) };
         DockPanel.SetDock(details, Dock.Bottom); review.Children.Add(details);
         processes = new DataGrid { ItemsSource = rows, AutoGenerateColumns = false, CanUserAddRows = false, CanUserDeleteRows = false, SelectionMode = DataGridSelectionMode.Single };
@@ -63,32 +61,17 @@ internal sealed class CamAutomationReviewWindow : Window, IDisposable
         review.Children.Add(processes);
         foreach (var row in rows) row.PropertyChanged += (_, _) => Render();
         processes.SelectionChanged += (_, _) => SelectProcess();
-        Loaded += async (_, _) => {
-            try {
-                status.Text = StudioStrings.Get("Cam.LoadPreview");
-                var mapped = await CamFaceGeometry.Load(client, plan, lifetime.Token); geometry = mapped;
-                foreach (var step in plan.Steps)
-                    step.Colors.Assignments.RemoveAll(a => !mapped.HasTarget(step.Colors.Geometry.OfType<JObject>().Single(r => (string?)r["key"] == a.TargetKey)));
-                status.Text = StudioStrings.Get("Cam.UnassignedCount", plan.Geometry.Count(r => !plan.Steps.Any(s => s.Colors.Assignments.Any(a => a.TargetKey == (string?)r["key"]))));
-                processes.Items.Refresh(); processes.SelectedIndex = rows.Count > 0 ? 0 : -1; SelectProcess();
-                if (rows.Count == 0 || mapped.MappedFaceCount == 0) details.IsExpanded = true;
-                recommend.IsEnabled = proceed.IsEnabled = rows.Count > 0 && mapped.MappedFaceCount > 0;
-                if (mapped.MappedFaceCount == 0) status.Text = StudioStrings.Get("Cam.PreviewUnavailable");
-            } catch (OperationCanceledException) { }
-            catch (Exception ex) { status.Text = StudioStrings.Get("Cam.PreviewUnavailable") + " " + ex.Message; }
+        Loaded += (_, _) => {
+            status.Text=StudioStrings.Get("Cam.ApiGeometryInfo");
+            processes.Items.Refresh(); processes.SelectedIndex = rows.Count > 0 ? 0 : -1; SelectProcess();
+            if (rows.Count == 0) details.IsExpanded = true;
+            recommend.IsEnabled = proceed.IsEnabled = rows.Count > 0;
         };
-        Closed += (_, _) => lifetime.Cancel();
         void Accept(bool recommended)
         {
             try {
                 CommitTargets(); processes.CommitEdit(DataGridEditingUnit.Cell, true); processes.CommitEdit(DataGridEditingUnit.Row, true);
-                if (recommended) {
-                    plan.Steps = source.Snapshot().Steps;
-                    foreach (var step in plan.Steps) step.Colors.Assignments.RemoveAll(a => !geometry!.HasTarget(step.Colors.Geometry.OfType<JObject>().Single(r => (string?)r["key"] == a.TargetKey)));
-                } else plan.Steps = rows.Select(r => r.Step).ToList();
-                if (geometry == null) throw new ArgumentException(StudioStrings.Get("Cam.PreviewUnavailable"));
-                foreach (var step in plan.Steps.Where(s => s.Included)) foreach (var assignment in step.Colors.Assignments)
-                    if (!geometry.HasTarget(step.Colors.Geometry.OfType<JObject>().Single(r => (string?)r["key"] == assignment.TargetKey))) throw new ArgumentException(StudioStrings.Get("Cam.PreviewUnavailable"));
+                plan.Steps = recommended ? source.Snapshot().Steps : rows.Select(r => r.Step).ToList();
                 plan.Validate(); plan.Status = "reviewed"; Result = plan; DialogResult = true;
             } catch (ArgumentException ex) { status.Text = ex.Message; }
         }
@@ -99,9 +82,9 @@ internal sealed class CamAutomationReviewWindow : Window, IDisposable
     {
         if (selected == null) return;
         if (commitEdit) { targets.CommitEdit(DataGridEditingUnit.Cell, true); targets.CommitEdit(DataGridEditingUnit.Row, true); }
-        selected.Step.Colors.Assignments = targetRows.Where(r => r.Include && geometry?.HasTarget(r.Source) == true).Select(r => new CamColorAssignment {
+        selected.Step.Colors.Assignments = targetRows.Where(r => r.Include && r.Supported).Select(r => new CamColorAssignment {
             TargetKey = (string)r.Source["key"]!, RoleKey = r.RoleKey, Group = selected.Step.Method.Process, Reason = r.Reason }).ToList();
-        selected.Step.Colors.Geometry = new JArray(targetRows.Where(r => r.Include && geometry?.HasTarget(r.Source) == true).Select(r => r.Source.DeepClone()));
+        selected.Step.Colors.Geometry = new JArray(targetRows.Where(r => r.Include && r.Supported).Select(r => r.Source.DeepClone()));
         selected.TargetsChanged();
     }
     private void SelectProcess()
@@ -112,16 +95,17 @@ internal sealed class CamAutomationReviewWindow : Window, IDisposable
             var colors = selected?.Step.Colors ?? new CamColorPlan { Palette = CamColorStandard.Starter() };
             targetRows = plan.Geometry.OfType<JObject>().Select(row => {
                 var assignment = colors.Assignments.FirstOrDefault(a => a.TargetKey == (string?)row["key"]);
-                return new CamColorReviewWindow.Row { Source = row, Palette = colors.Palette, DisplaySupported = geometry?.HasTarget(row) == true, Include = assignment != null, RoleKey = assignment?.RoleKey ?? "",
-                    Reason = geometry?.HasTarget(row) != true ? geometry?.UnavailableReason(row) ?? StudioStrings.Get("Cam.MappingUnavailable") :
-                        (bool?)row["colorSupported"] != true ? (string?)row["supportReason"] ?? StudioStrings.Get("Cam.MappingUnavailable") : assignment?.Reason ?? (string?)row["proposalReason"] ?? StudioStrings.Get("Color.Unassigned") };
+                return new CamColorReviewWindow.Row { Source = row, Palette = colors.Palette, Include = assignment != null, RoleKey = assignment?.RoleKey ?? "",
+                    Reason = (bool?)row["colorSupported"] != true ? (string?)row["supportReason"] ?? StudioStrings.Get("Color.Unsupported") : assignment?.Reason ?? (string?)row["proposalReason"] ?? StudioStrings.Get("Color.Unassigned") };
             }).ToList();
             var checkStyle = new Style(typeof(CheckBox)); checkStyle.Setters.Add(new Setter(IsEnabledProperty, new Binding("Supported")));
             targets.Columns.Add(new DataGridCheckBoxColumn { Header = StudioStrings.Get("Color.Include"), Binding = new Binding("Include") { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged }, ElementStyle = checkStyle, EditingElementStyle = checkStyle });
             targets.Columns.Add(CamUi.Column("Color.Target", "Target", 145, true)); targets.Columns.Add(CamUi.Column("Color.Scope", "Scope", 100, true));
-            targets.Columns.Add(CamUi.Column("Color.Before", "Before", 85, true));
-            targets.Columns.Add(new DataGridComboBoxColumn { Header = StudioStrings.Get("Color.Role"), ItemsSource = colors.Palette.Roles, DisplayMemberPath = "Label", SelectedValuePath = "Key", SelectedValueBinding = new Binding("RoleKey") { UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged }, Width = 140 });
-            targets.Columns.Add(CamUi.Column("Color.After", "After", 85, true)); targets.Columns.Add(CamUi.Column("Color.Reason", "Reason", 250, true));
+            targets.Columns.Add(CamColorReviewWindow.GeometryDetailsColumn());
+            targets.Columns.Add(CamColorReviewWindow.ColorColumn("Color.Before", nameof(CamColorReviewWindow.Row.Before), nameof(CamColorReviewWindow.Row.BeforeBrush), 85));
+            targets.Columns.Add(CamColorReviewWindow.RoleColumn(colors.Palette));
+            targets.Columns.Add(CamColorReviewWindow.ColorColumn("Color.After", nameof(CamColorReviewWindow.Row.After), nameof(CamColorReviewWindow.Row.AfterBrush), 85));
+            targets.Columns.Add(CamUi.Column("Color.Reason", "Reason", 250, true));
             foreach (var row in targetRows) row.PropertyChanged += (_, _) => { CommitTargets(false); Render(); };
         }
         targets.ItemsSource = targetRows; Render();
@@ -133,11 +117,10 @@ internal sealed class CamAutomationReviewWindow : Window, IDisposable
     }
     private void Render()
     {
-        if (geometry == null || geometry.MappedFaceCount == 0) return;
-        try { preview.ShowScene(geometry.Scene(selected?.Step.Included == true ? selected.Step.Colors : null, original.IsChecked == true), preview.Scene == null); }
-        catch (Exception ex) when (ex is ArgumentException or KeyNotFoundException) { status.Text = ex.Message; }
+        preview.ShowColorBounds(targetRows.Where(r=>r.Include).Select(r=>r.Source["geometry"]?["bounds"]).OfType<JArray>());
     }
-    public void Dispose() { lifetime.Cancel(); lifetime.Dispose(); preview.Dispose(); }
+    private void ShowTargetBounds() => preview.ShowColorBounds(targets.SelectedItems.OfType<CamColorReviewWindow.Row>().Select(r=>r.Source["geometry"]?["bounds"]).OfType<JArray>());
+    public void Dispose() => preview.Dispose();
     internal sealed class ProcessRow(CamAutomationStep step) : INotifyPropertyChanged
     {
         public CamAutomationStep Step { get; } = step;

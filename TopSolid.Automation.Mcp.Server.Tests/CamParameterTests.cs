@@ -43,6 +43,7 @@ namespace TopSolid.Automation.Mcp.Server.Tests
             var type = CamParameterType.Real; SmartObject stored = new SmartReal(UnitType.Velocity, 2);
             var readOnly = false; var enumName = ""; var refuseChange = false; var failMetadata = false; var failValue = false;
             var choices = new List<string> { "Off", "__", "Flood", "", "Mist" };
+            var feed = new SmartReal(UnitType.Velocity, .001); var spindle = new SmartReal(UnitType.AngularVelocity, 100); var bound = new SmartReal(UnitType.Length, .025);
             var all = new List<ParameterId> { id };
             var proxy = new ContractProxy<CamParameters>((c, args) => {
                 switch (c.MethodName) {
@@ -58,11 +59,15 @@ namespace TopSolid.Automation.Mcp.Server.Tests
                     case "IsReadOnly": if (failMetadata) throw new InvalidOperationException("Metadata unavailable"); return readOnly;
                     case "GetEnumTypeName": return enumName;
                     case "GetParameterEnumValueNames": return choices;
-                    case "GetValueFeedRateValue": return new SmartReal(UnitType.Velocity, .001);
-                    case "GetValueSpindleRateValue": return new SmartReal(UnitType.AngularVelocity, 100);
-                    case "GetValueBoundValue": return new SmartReal(UnitType.Length, .025);
+                    case "GetValueFeedRateValue": return feed;
+                    case "GetValueSpindleRateValue": return spindle;
+                    case "GetValueBoundValue": return bound;
                     case "GetValueBoundElement": return ElementId.Empty;
-                    case "SetValue": if (refuseChange) return false; stored = (SmartObject)args[1]; return true;
+                    case "SetValue":
+                        if (refuseChange) return false;
+                        if (args[1] is SmartReal numeric && CamParameterValues.Composite(type.ToString())) {
+                            if (type == CamParameterType.FeedRate) feed = numeric; else if (type == CamParameterType.SpindleRate) spindle = numeric; else bound = numeric;
+                        } else stored = (SmartObject)args[1]; return true;
                     default: throw new NotSupportedException(c.MethodName);
                 }
             });
@@ -110,11 +115,25 @@ namespace TopSolid.Automation.Mcp.Server.Tests
             failValue = false;
             foreach (var composite in new[] { CamParameterType.FeedRate, CamParameterType.SpindleRate, CamParameterType.Bound, CamParameterType.Tool, CamParameterType.Geometry, CamParameterType.Element, CamParameterType.AxisPosition, CamParameterType.Untyped, CamParameterType.Unclassified }) {
                 type = composite; stored = new SmartInteger(1); row = access.Read(id);
-                Check(!(bool)row["editSupported"], "Unsupported composite gained a setter: " + composite);
+                Check((bool)row["editSupported"] == CamParameterValues.Composite(composite.ToString()), "Composite capability does not match its native adapter: " + composite);
                 if (composite == CamParameterType.FeedRate) Check((string)row["feedRateValue"]["unitType"] == "Velocity", "FeedRate must read its dedicated typed value");
                 if (composite == CamParameterType.SpindleRate) Check((string)row["spindleRateValue"]["unitType"] == "AngularVelocity", "SpindleRate must read its dedicated typed value");
                 if (composite == CamParameterType.Bound) Check((double)row["boundValue"]["realValueSI"] == .025 && row["boundElement"].Type == JTokenType.Null, "Bound must read value and element separately");
             }
+            foreach (var composite in new[] { CamParameterType.Bound, CamParameterType.FeedRate, CamParameterType.SpindleRate }) {
+                type = composite; stored = new SmartInteger(0); enumName = "NativeModes";
+                var component = (JObject)access.Read(id)[CamParameterValues.Component(type.ToString())];
+                request = new JObject { ["valueType"] = type.ToString(), ["integerValue"] = 2, ["realValueSI"] = .0123, ["unitType"] = component["unitType"].DeepClone() };
+                var result = access.Set(id, request);
+                Check((bool)result["readBackVerified"] && (int)result["integerValue"] == 2 && (double)result[CamParameterValues.Component(type.ToString())]["realValueSI"] == .0123, "Composite mode/value were not both read back: " + type);
+                request["integerValue"] = 1; Throws<ArgumentException>(() => access.Set(id, request)); request["integerValue"] = 2;
+                request["unitType"] = "Mass"; Throws<ArgumentException>(() => access.Set(id, request)); request["unitType"] = component["unitType"].DeepClone();
+                request["realValueSI"] = .9; refuseChange = true; Throws<InvalidOperationException>(() => access.Set(id, request)); refuseChange = false;
+                readOnly = true; Throws<ArgumentException>(() => access.Set(id, request)); readOnly = false;
+            }
+            enumName = "";
+            CamNativePickers();
+            CamNativeUnits();
             foreach (var scalar in new[] { CamParameterType.Boolean, CamParameterType.Text }) {
                 type = scalar; stored = scalar == CamParameterType.Boolean ? (SmartObject)new SmartBoolean(true) : new SmartText("M8");
                 request = scalar == CamParameterType.Boolean ? new JObject { ["valueType"] = "Boolean", ["booleanValue"] = false } : new JObject { ["valueType"] = "Text", ["textValue"] = "M9" };
@@ -144,6 +163,56 @@ namespace TopSolid.Automation.Mcp.Server.Tests
                 var write = new JObject { ["documentId"] = "cam-revision", ["element"] = new JObject { ["documentId"] = "cam-revision", ["id"] = 12788 }, ["name"] = id.Name, ["valueType"] = "Real", ["unitType"] = "Velocity", ["realValueSI"] = 2 };
                 Check(Throws<RpcException>(() => registry.Call("topsolid_set_cam_parameter_value", write)).Code == -32010, "CAM setter bypassed confirmation");
             }
+        }
+        private static void CamNativeUnits()
+        {
+            var native = new ContractProxy<IUnits>((call, args) => {
+                switch (call.MethodName) {
+                    case "SearchUnit": return 0;
+                    case "GetUnitSymbol": return "°C";
+                    case "ConvertFromSI": return (double)args[2] - 273.15;
+                    case "ConvertToSI": return (double)args[2] + 273.15;
+                    default: throw new NotSupportedException(call.MethodName);
+                }
+            });
+            var units = new CamParameterUnits(native.Interface);
+            var row = new JObject { ["unitType"] = "Temperature", ["unitSymbol"] = "°C" };
+            var result = units.Read(row); var calls = native.Calls.Count;
+            Check((double)result["scale"] == 1 && (double)result["offset"] == -273.15, "Native offset unit conversion was lost");
+            result["scale"] = 999;
+            Check((double)units.Read(row)["scale"] == 1 && native.Calls.Count == calls, "Native unit cache was mutated or repeated remote reads");
+            var invalid = new ContractProxy<IUnits>((call, args) => call.MethodName == "SearchUnit" ? (object)0 : double.NaN);
+            Throws<InvalidOperationException>(() => new CamParameterUnits(invalid.Interface).Read(row));
+        }
+        private static void CamNativePickers()
+        {
+            var document = new DocumentId("cam-pick-rev"); var face = new ElementItemId(new ElementId(document, 42), new ItemLabel(1, 17, "face-moniker", null));
+            var encoded = TopSolid.Automation.CamInterop.CamNativeValueCodec.Encode(face);
+            Check(TopSolid.Automation.CamInterop.CamNativeValueCodec.Decode<ElementItemId>(encoded).Equals(face), "Topology codec lost the exact element/item identity");
+            foreach (var sample in new (string Kind, SmartObject Value)[] {
+                ("Point", new SmartPoint3D(new Point3D(.01, -.02, .03))),
+                ("Point", new SmartPoint3D(face.ElementId, face.ItemLabel)),
+                ("Direction", new SmartDirection3D(face.ElementId, face.ItemLabel, true)),
+                ("Axis", new SmartAxis3D(face.ElementId, face.ItemLabel, true)),
+                ("Plane", new SmartPlane3D(face.ElementId, face.ItemLabel, true)),
+                ("Frame", new SmartFrame3D(face.ElementId, face.ItemLabel, true)),
+                ("Frame", new SmartFrame3D(new SmartPoint3D(new Point3D(.01, .02, .03)), SmartDirection3D.DX, true, SmartDirection3D.DY)) }) {
+                var payload = TopSolid.Automation.CamInterop.CamNativeValueCodec.Encode(sample.Value);
+                var restored = TopSolid.Automation.CamInterop.CamNativeValueCodec.Smart(sample.Kind, payload);
+                Check(JToken.DeepEquals(payload, TopSolid.Automation.CamInterop.CamNativeValueCodec.Encode(restored)), "Native smart codec lost geometry/reference data: " + sample.Kind);
+            }
+            var user = new ContractProxy<IUser>((call, args) => {
+                if (call.MethodName == "AskFace") { args[2] = face; return UserAnswerType.Ok; }
+                if (call.MethodName == "AskFaceList") { args[2] = new List<ElementItemId> { face }; return UserAnswerType.Ok; }
+                if (call.MethodName == "AskEdge") { args[2] = ElementItemId.Empty; return UserAnswerType.Cancel; }
+                if (call.MethodName == "AskPlane3D") { args[3] = null; return UserAnswerType.Previous; }
+                throw new NotSupportedException(call.MethodName);
+            });
+            Check(JToken.DeepEquals(CamParameterSelectionTools.Pick(user.Interface, "Face", false, "Faces")[0], encoded), "Face selection did not use the native picker result");
+            Check(CamParameterSelectionTools.Pick(user.Interface, "Face", true, "Faces").Count == 1, "Face list picker lost its native items");
+            Check(CamParameterSelectionTools.Pick(user.Interface, "Edge", false, "Edge") == null && CamParameterSelectionTools.Pick(user.Interface, "Plane", false, "Plane") == null, "Cancellation became a geometry change");
+            var calls = user.Calls.Count; Throws<ArgumentException>(() => CamParameterSelectionTools.Pick(user.Interface, "Direction", true, "Directions"));
+            Check(user.Calls.Count == calls, "Unsupported selection cardinality opened a native command");
         }
     }
 }

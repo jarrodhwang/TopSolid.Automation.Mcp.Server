@@ -8,7 +8,7 @@
 
 **0.5.18:** Document selection cards use native part, assembly, drafting, milling/turning and 2D document icons from receipt extensions/types, including when the assistant labels the choices as generic options. Unknown types use a neutral document icon; names and selected identities remain unchanged.
 
-**0.5.17:** Studio verifies `TopSolid'Kernel Base (1000)` through the live TopSolid API before creating the main window or contacting an AI provider. Invalid or unverifiable licenses show a themed explanation and close Studio. Connection status now always opens from the toolbar and includes read-only license details: expiry, active state, type, user, status and versions. [Startup rules and test instructions](docs/LICENSE-STARTUP-0.5.17.md).
+**0.5.17:** Studio verifies the required TopSolid license through the live TopSolid API before creating the main window or contacting an AI provider. Invalid or unverifiable licenses show a themed recovery path; an unavailable host opens the separate connection editor. Connection status opens from the toolbar and shows only compact license verification, active state and expiry information. [Startup rules and test instructions](docs/LICENSE-STARTUP-0.5.17.md).
 
 **0.5.16:** Main-window caption controls match the supplied TopSolid reference: a light gray strip, thin gray minimize/maximize/restore/close glyphs, compact spacing and rounded ends on the dark title band. Other dialogs retain the shared 0.5.15 appearance.
 
@@ -24,7 +24,9 @@
 
 **0.5.10:** User Mode resolves friendly names for numeric/opaque references; approval uses TopSolid icons and formatted change cards; visible activity covers AI and TopSolid work. CAM cutting conditions default to operation parameters, with paginated values/types/units/choices and editability checks before approval. [Contracts, log findings and API limits](docs/CAM-USER-MODE-0.5.10.md).
 
-Minimal Windows desktop chat with cloud service presets, OpenAI-compatible/Anthropic/Ollama adapters, a separate MCP console server, and **187 tools in 22 categories: 128 inspection/reference tools and 59 confirmed actions**. All TopSolid access stays inside the server.
+Minimal Windows desktop chat with cloud service presets, OpenAI-compatible/Anthropic/Ollama adapters and a separate MCP console server. See the [generated tool catalog](docs/automation/TOOL-CATALOG.md) for the current registration counts, source contracts and offline/confirmation behavior. All TopSolid access stays inside the server.
+
+Start with the [documentation index](docs/README.md) and [Automation working model](docs/automation/WORKING-MODEL.md). The current [Automation API review](docs/automation/REVIEW-20260925.md) covers reference lookup, model context, paging and documentation maintenance; versioned notes below retain their original release evidence.
 
 <p align="center">
   <a href="README.md">English</a> ·

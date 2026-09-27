@@ -19,12 +19,15 @@ internal sealed partial class GraphicPreviewPane
 
     private async Task<(JObject Metadata, PreviewScene? Scene)> ReadFilePreviewAsync(JObject document, long current, CancellationToken token)
     {
-        var payload = await PreviewFileTransfer.DownloadAsync(client!, document, token);
+        var payload = await PreviewFileTransfer.DownloadAsync(client!, document, token,
+            new Progress<double>(fraction => ReportPreviewProgress(current,
+                new PreviewLoadProgress("Preview.Stage.Transfer", fraction * .25))));
         var retained = false;
         try
         {
             var result = payload.Metadata;
             if ((string?)result["status"] != "ready") return (result, null);
+            ReportPreviewProgress(current, new PreviewLoadProgress("Preview.Stage.Metadata", .28));
             if (document["documentId"] != null && !JToken.DeepEquals(document["documentId"], result["documentId"]))
                 throw new InvalidDataException("Preview document mismatch.");
             var stl = (string?)result["format"] == "stl";
@@ -34,7 +37,8 @@ internal sealed partial class GraphicPreviewPane
             var length = new FileInfo(payload.FilePath!).Length;
             if ((bool?)result["camContext"] == true)
             {
-                var context = await CamContextPreview.ReadAsync(payload.FilePath!, token);
+                var context = await CamContextPreview.ReadAsync(payload.FilePath!, token,
+                    new Progress<PreviewLoadProgress>(value => ReportPreviewProgress(current, value)));
                 if (disposed || generation != current) return (result, null);
                 camScenes = context; machineToggle.Visibility = Visibility.Visible; machineToggle.IsEnabled = true;
                 machineToggle.ToolTip = StudioStrings.Get("Preview.Machine");
@@ -46,16 +50,21 @@ internal sealed partial class GraphicPreviewPane
                 return (new JObject { ["status"] = "GpuRequired" }, null);
             if (length > PagedThresholdBytes && gpu != null)
             {
+                ReportPreviewProgress(current, new PreviewLoadProgress("Preview.Stage.Build", .55));
                 IPreviewChunkSource source = stl ? await StlChunkSource.OpenAsync(payload.FilePath!, GpuResources(), token) :
                     await GlbChunkSource.OpenAsync(payload.FilePath!, GpuResources(), token, (string?)result["colorEncoding"] == "srgb");
                 if (disposed || generation != current) { source.Dispose(); token.ThrowIfCancellationRequested(); return (result, null); }
                 streamingSource = source; streamingFile = payload; retained = true;
+                ReportPreviewProgress(current, new PreviewLoadProgress("Preview.Stage.Build", .90));
                 return (result, SceneFor(source));
             }
             var maximum = stl ? StlPreviewReader.MaximumBytes : GlbPreviewReader.MaximumBytes;
             if (length > maximum) throw new InvalidDataException("A Direct3D adapter is required for disk-backed geometry.");
             var bytes = await File.ReadAllBytesAsync(payload.FilePath!, token);
-            return (result, await Task.Run(() => stl ? StlPreviewReader.Read(bytes, token) : GlbPreviewReader.Read(bytes, token, (string?)result["colorEncoding"] == "srgb"), token));
+            ReportPreviewProgress(current, new PreviewLoadProgress("Preview.Stage.Build", .55));
+            var scene = await Task.Run(() => stl ? StlPreviewReader.Read(bytes, token) : GlbPreviewReader.Read(bytes, token, (string?)result["colorEncoding"] == "srgb"), token);
+            ReportPreviewProgress(current, new PreviewLoadProgress("Preview.Stage.Build", .90));
+            return (result, scene);
         }
         finally { if (!retained) payload.Dispose(); }
     }

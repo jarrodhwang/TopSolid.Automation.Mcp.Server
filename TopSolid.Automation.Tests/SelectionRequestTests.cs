@@ -24,7 +24,13 @@ internal static class SelectionRequestTests
                 Annotations = new JObject { ["readOnlyHint"] = true } }] };
             mcp.OnCall = _ => Task.FromResult(new McpToolResult { StructuredContent = new JObject
             { ["items"] = new JArray(row.DeepClone()), ["offset"] = 0, ["total"] = 1, ["hasMore"] = false } });
-            using var model = new FakeAiProvider();
+            using var model = new FakeAiProvider { Reply = (round, _, _) => Task.FromResult(round switch {
+                1 => FakeAiProvider.ToolReply(new AiToolCall { Id = "list", Name = tool }),
+                2 => FakeAiProvider.ToolReply(new AiToolCall { Id = "pick", Name = QuestionSources.ToolName, Arguments = new JObject {
+                    ["question"] = "Choose an object", ["kind"] = "select", ["itemKind"] = ListPresentation.Kind(tool),
+                    ["sources"] = new JArray(new JObject { ["toolCallId"] = "list", ["path"] = "/items" }) } }),
+                _ => new AiReply { Content = "Selected: verified object" }
+            }) };
             var dialogCount = 0;
             var session = new ChatSession(model, mcp)
             {
@@ -37,8 +43,8 @@ internal static class SelectionRequestTests
             };
 
             var answer = await session.SendAsync(request, CancellationToken.None);
-            Check.True(dialogCount == 1 && model.CompletionCount == 0 && answer.StartsWith("Selected:", StringComparison.Ordinal),
-                "Explicit object selection did not open a native dialog without inference: " + request);
+            Check.True(dialogCount == 1 && model.CompletionCount is 0 or 3 && answer.StartsWith("Selected:", StringComparison.Ordinal),
+                "Object selection did not open its receipt-backed native dialog: " + request);
             Check.Equal(tool, mcp.Calls.Single().Name, "Selection dispatched an unrelated list tool: " + request);
             Check.True(session.GetConversationSnapshot().Single().Any(m => m.ToolName == QuestionSources.ToolName),
                 "Selection receipt was not retained: " + request);

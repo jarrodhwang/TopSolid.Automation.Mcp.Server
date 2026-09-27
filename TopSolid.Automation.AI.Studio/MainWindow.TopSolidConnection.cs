@@ -1,4 +1,5 @@
 using System.IO;
+using Newtonsoft.Json.Linq;
 using TopSolid.Automation.AI.Studio.Connections;
 using TopSolid.Automation.AI.Studio.Localization;
 
@@ -19,6 +20,12 @@ public partial class MainWindow
         try
         {
             await mcp.ConnectAsync(settings.McpServerPath, settings.TopSolidConnection, settings.TopSolidGatewayToken, token);
+            var connection = await mcp.CallToolAsync("topsolid_get_status", new JObject(), token);
+            if (!TopSolidConnectionStatus.IsConnected(connection))
+            {
+                var reason = TopSolidConnectionStatus.FailureText(connection);
+                throw new IOException(StudioStrings.Get("TsConnection.Failed") + (reason.Length == 0 ? "" : " " + reason));
+            }
             var license = await mcp.GetLicenseStatusAsync(token);
             if (!license.CanStart) throw new IOException(StudioStrings.Get("License.Denied"));
             startupLicenseStatus = license;

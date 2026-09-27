@@ -7,6 +7,7 @@ sys.path.insert(0, str(ROOT / 'scripts/LiveWorkflow'))
 from native_workflow import Mcp
 
 parser = argparse.ArgumentParser()
+parser.add_argument('--server')
 parser.add_argument('--fixture-receipt', required=True)
 args = parser.parse_args()
 source = json.loads(Path(args.fixture_receipt).read_text(encoding='utf-8-sig'))
@@ -14,11 +15,11 @@ assert source['fixtureName'].startswith('Studio CAM Automation disposable ')
 settings = json.loads((Path(os.environ['LOCALAPPDATA'])/'TopSolid.Automation.AI.Studio/settings.json').read_text(encoding='utf-8-sig'))
 out = ROOT/'artifacts/cam-automation-live'/('owned-shape-'+uuid.uuid4().hex[:8]+'.json')
 state = {key: source[key] for key in ['fixtureName','documentId','originalDocumentId']}
-state.update(server=settings['mcpServerPath'], steps=[])
+state.update(server=args.server or settings['mcpServerPath'], steps=[])
 def persist(): out.write_text(json.dumps(state,ensure_ascii=False,indent=2),encoding='utf-8')
 def control(action):
     persist()
-    result = subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(Path(__file__).with_name('Fixture-Control.ps1')),'-Receipt',str(out),'-Action',action],capture_output=True,text=True)
+    result = subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(Path(__file__).with_name('Fixture-Control.ps1')),'-Receipt',str(out),'-Action',action],capture_output=True,text=True,encoding='utf-8',errors='replace')
     if result.returncode: raise RuntimeError(result.stdout+result.stderr)
     return result.stdout.strip()
 client = Mcp(Path(state['server']))
@@ -44,7 +45,8 @@ try:
     colorArgs={'documentId':state['documentId'],'faces':[face],'color':{'r':0,'g':191,'b':255}}
     result=write('topsolid_color_shape_faces',colorArgs)
     after=client.tool('topsolid_get_cam_stages',{'documentId':state['documentId']});state['afterColor']=after
-    assert after['workingStage']==after['modelingStage'] and result['readBackVerified'] and result['saved'] is False
+    assert result['coloringStage']==after['modelingStage'] and result['workingStageRestored']
+    assert after['workingStage']==before['workingStage'] and result['readBackVerified'] and result['saved'] is False
     state['nativeFaceColorVerified']=True;persist()
     control('undo')
     undone=client.tool('topsolid_get_cam_stages',{'documentId':state['documentId']});state['afterUndo']=undone

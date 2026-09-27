@@ -33,7 +33,7 @@ internal static class CamParameterEditRequest
     internal static async Task<IReadOnlyList<AiMessage>> RunSelected(string text, IReadOnlyList<JObject> selected, IMcpClient mcp,
         Func<IReadOnlyList<JObject>, CancellationToken, Task<IReadOnlyList<JObject>?>>? edit,
         Func<JObject, CancellationToken, Task<bool>>? confirm, Action<ChatTrace> trace, CancellationToken token,
-        Action<string, string>? documentChanged = null)
+        Action<string, string>? documentChanged = null, Action<string>? parameterApplied = null)
     {
         var turn = new List<AiMessage> { new() { Role = "user", Content = text } }; var completed = 0;
         IReadOnlyList<AiMessage> Finish(string key, params object[] args) { turn.Add(new AiMessage { Role = "assistant", Content = StudioStrings.Get(key, args) }); return turn; }
@@ -64,28 +64,30 @@ internal static class CamParameterEditRequest
             {
                 var draft = refreshed.Select(r => new CamParameterDraft(r)).SingleOrDefault(d =>
                     JToken.DeepEquals(d.Receipt["sourceArguments"]!["element"], change["element"]) && JToken.DeepEquals(d.Row["name"], change["name"]));
-                if (draft == null || change.Properties().Any(p => p.Name is not ("documentId" or "element" or "name" or "valueType" or "unitType") && p.Name != draft.Field) ||
-                    (string?)change["valueType"] != draft.Type || !JToken.DeepEquals(change["documentId"], change["element"]?["documentId"]) ||
-                    !JToken.DeepEquals(change["unitType"], draft.Type == "Real" ? draft.Row["unitType"] : null) ||
+                if (draft == null ||
                     !unique.Add(change["element"]!.ToString() + change["name"]!.ToString())) throw new ArgumentException("Invalid local CAM edit.");
-                draft.ValidateValue(change[draft.Field]);
+                draft.ValidateArguments(change);
+                if (!mcp.Tools.Any(t => t.Name == draft.WriteTool && t.RequiresConfirmation)) throw new InvalidOperationException("The CAM editor requires an updated server.");
             }
             var revisions = new Dictionary<string,string>(StringComparer.Ordinal);
             foreach (var original in changes)
             {
                 token.ThrowIfCancellationRequested(); var args = (JObject)original.DeepClone();
                 var document = (string)args["documentId"]!;
+                var writeTool = args["selectionId"] != null ? "topsolid_set_cam_parameter_selection" : WriteTool;
                 if (revisions.TryGetValue(document, out var current)) { args["documentId"] = current; args["element"]!["documentId"] = current; }
-                var proposal = await client.PrepareToolAsync(WriteTool, args, token);
-                if ((string?)proposal["toolName"] != WriteTool || !JToken.DeepEquals(args, proposal["arguments"]) || proposal["target"] is not JObject ||
+                var proposal = await client.PrepareToolAsync(writeTool, args, token);
+                if ((string?)proposal["toolName"] != writeTool || !JToken.DeepEquals(args, proposal["arguments"]) || proposal["target"] is not JObject ||
                     string.IsNullOrWhiteSpace((string?)proposal["confirmationToken"])) throw new InvalidOperationException("Invalid CAM change preview.");
                 var visible = (JObject)proposal.DeepClone(); visible.Remove("confirmationToken");
                 if (!await confirm(visible, token)) return Finish("Cam.EditStopped", completed);
                 token.ThrowIfCancellationRequested();
-                var result = await Execute(WriteTool,args,() => client.CallConfirmedToolAsync(WriteTool,args,(string)proposal["confirmationToken"]!,token));
+                var result = await Execute(writeTool,args,() => client.CallConfirmedToolAsync(writeTool,args,(string)proposal["confirmationToken"]!,token));
                 if (result.IsError) return Finish("Cam.EditStopped",completed);
-                completed++;
                 var data = PdmInventory.Data(result);
+                if ((bool?)data?["readBackVerified"] != true || (string?)data?["name"] != (string?)args["name"]) return Finish("Cam.EditStopped",completed);
+                completed++;
+                parameterApplied?.Invoke((string)args["name"]!);
                 if (data?["documentId"]?.Type == JTokenType.String && (string?)data["originalDocumentId"] == (string?)args["documentId"])
                 {
                     revisions[document] = (string)data["documentId"]!;
@@ -109,7 +111,7 @@ internal static class CamParameterEditRequest
         {
             var content=ToolResultContext.Serialize(result);
             turn.Add(new AiMessage {Role="tool",ToolCallId=id,ToolName=name,Content=content});
-            trace(new ChatTrace(result.IsError?"Tool error":name==WriteTool?"CAD change":"Tool result",content,name,args));
+            trace(new ChatTrace(result.IsError?"Tool error":name==WriteTool || name == "topsolid_set_cam_parameter_selection"?"CAD change":"Tool result",content,name,args));
         }
         async Task<McpToolResult> Read(JObject args)
             => await Execute(ReadTool,args,() => client.CallToolAsync(ReadTool,args,token));

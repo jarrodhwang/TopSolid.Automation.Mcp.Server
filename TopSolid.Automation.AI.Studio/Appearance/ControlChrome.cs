@@ -34,24 +34,24 @@ public static class ControlChrome
         if (dependencyObject is not ComboBox comboBox) return;
         if ((bool)args.NewValue)
         {
-            comboBox.Loaded += ModelComboBox_Loaded;
-            comboBox.Unloaded += ModelComboBox_Unloaded;
+            comboBox.Loaded += ProtectedComboBox_Loaded;
+            comboBox.Unloaded += ProtectedComboBox_Unloaded;
             if (comboBox.IsLoaded) ProtectEditableTextBox(comboBox);
         }
         else
         {
-            comboBox.Loaded -= ModelComboBox_Loaded;
-            comboBox.Unloaded -= ModelComboBox_Unloaded;
+            comboBox.Loaded -= ProtectedComboBox_Loaded;
+            comboBox.Unloaded -= ProtectedComboBox_Unloaded;
             RemoveEditableTextBox(comboBox);
         }
     }
 
-    private static void ModelComboBox_Loaded(object sender, RoutedEventArgs e)
+    private static void ProtectedComboBox_Loaded(object sender, RoutedEventArgs e)
     {
         if (sender is ComboBox comboBox) ProtectEditableTextBox(comboBox);
     }
 
-    private static void ModelComboBox_Unloaded(object sender, RoutedEventArgs e)
+    private static void ProtectedComboBox_Unloaded(object sender, RoutedEventArgs e)
     {
         if (sender is ComboBox comboBox) RemoveEditableTextBox(comboBox);
     }

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Automation;
 using TopSolid.Automation.AI.Studio.Localization;
+using TopSolid.Automation.AI.Studio.Settings;
 
 namespace TopSolid.Automation.AI.Studio;
 
@@ -13,6 +14,9 @@ public partial class MainWindow
         InterfaceLanguageBox.SelectedValue = settings.InterfaceLanguage;
         ResponseLanguageBox.SelectedValue = settings.ResponseLanguage;
         Settings.PreviewDefaults.Current = settings.PreviewDefaults;
+        GraphicsApiBox.SelectedValue = settings.GraphicsApi;
+        GraphicsQualityBox.SelectedValue = settings.GraphicsQuality;
+        GraphicsPreferences.Current = new(settings.GraphicsApi, settings.GraphicsQuality);
         PreviewEdgesBox.IsChecked = settings.PreviewDefaults.Edges;
         PreviewPartBox.IsChecked = settings.PreviewDefaults.Part;
         PreviewStockBox.IsChecked = settings.PreviewDefaults.Stock;
@@ -52,6 +56,7 @@ public partial class MainWindow
         UpdateStatus();
         UpdateConnectionIndicator();
         SettingsFeedback.Text = "";
+        TimeoutBox.ToolTip = StudioStrings.Get("Settings.TimeoutHint");
         EndpointBox.ToolTip = EndpointBox.IsReadOnly ? StudioStrings.Text("Service URL is filled automatically. Choose Custom OpenAI-compatible to use another endpoint.") : null;
         ApiKeyBox.ToolTip = visibleProvider == "Ollama" ? null : StudioStrings.Text(AI.CloudServices.Get(settings.CloudService).KeyHint);
         PermissionBox.ToolTip = Chat.PermissionPolicy.Description(permissionMode);
@@ -71,6 +76,7 @@ public partial class MainWindow
         AiSettingsSection.Visibility = section == "ai" ? Visibility.Visible : Visibility.Collapsed;
         TopSolidSettingsSection.Visibility = section == "topsolid" ? Visibility.Visible : Visibility.Collapsed;
         AppearanceSettingsSection.Visibility = section == "appearance" ? Visibility.Visible : Visibility.Collapsed;
+        GraphicsSettingsSection.Visibility = section == "graphics" ? Visibility.Visible : Visibility.Collapsed;
         LanguageSettingsSection.Visibility = section == "languages" ? Visibility.Visible : Visibility.Collapsed;
         DeveloperSettingsSection.Visibility = section == "developer" ? Visibility.Visible : Visibility.Collapsed;
         CamColorsSettingsSection.Visibility = section == "camColors" ? Visibility.Visible : Visibility.Collapsed;
@@ -83,6 +89,14 @@ public partial class MainWindow
         settings.AppearanceMode = mode;
         themeFollower?.SetMode(mode);
         UpdateThemeStatus();
+    }
+
+    private void Graphics_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (loading) return;
+        if (GraphicsApiBox.SelectedValue is string api) settings.GraphicsApi = GraphicsPreferences.NormalizeApi(api);
+        if (GraphicsQualityBox.SelectedValue is string quality) settings.GraphicsQuality = GraphicsPreferences.NormalizeQuality(quality);
+        GraphicsPreferences.Current = new(settings.GraphicsApi, settings.GraphicsQuality);
     }
 
     private void PreviewDefaults_Changed(object sender, RoutedEventArgs e)

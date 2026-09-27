@@ -26,7 +26,8 @@ public partial class TopSolidConnectionEditor : UserControl
         loading = true;
         saved = JsonConvert.DeserializeObject<TopSolidConnectionOptions>(JsonConvert.SerializeObject(settings.TopSolidConnection))!;
         ModeBox.SelectedValue = saved.Mode; SelectionBox.SelectedValue = saved.Selection;
-        HostBox.Text = saved.Host; PortBox.Text = saved.Port.ToString(); VersionBox.Text = saved.ExpectedVersion;
+        HostBox.Text = saved.Host; PortBox.Text = saved.Port.ToString();
+        SetVersionOptions(saved.ExpectedVersion);
         PipeBox.Text = saved.PipeName; TokenBox.Password = settings.TopSolidGatewayToken;
         InstanceBox.ItemsSource = saved.ProcessId == 0 ? Array.Empty<TopSolidInstanceInfo>() : new[] {
             new TopSolidInstanceInfo { ProcessId = saved.ProcessId, StartTimeUtcTicks = saved.StartTimeUtcTicks,
@@ -44,7 +45,7 @@ public partial class TopSolidConnectionEditor : UserControl
             Mode = mode, Selection = mode == "tcp" ? "auto" : selection,
             Host = HostBox.Text.Trim(), Port = mode == "local" ? 443 :
                 string.IsNullOrWhiteSpace(PortBox.Text) && mode == "https" ? 443 : int.TryParse(PortBox.Text, out var port) ? port : 0,
-            ExpectedVersion = VersionBox.Text.Trim(), PipeName = selection == "pipe" ? PipeBox.Text.Trim() : "",
+            ExpectedVersion = (VersionBox.SelectedItem as string ?? VersionBox.Text).Trim(), PipeName = selection == "pipe" ? PipeBox.Text.Trim() : "",
             ProcessId = mode != "tcp" && selection == "instance" ? instance?.ProcessId ?? 0 : 0,
             StartTimeUtcTicks = mode != "tcp" && selection == "instance" ? instance?.StartTimeUtcTicks ?? 0 : 0
         };
@@ -83,17 +84,33 @@ public partial class TopSolidConnectionEditor : UserControl
     private void InstanceChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!loading && InstanceBox.SelectedItem is TopSolidInstanceInfo item)
-        { VersionBox.Text = item.Version; Feedback.Text = item.Supported ? "" : StudioStrings.Get("TsConnection.Unsupported"); }
+        { SetVersionOptions(item.Version); Feedback.Text = item.Supported ? "" : StudioStrings.Get("TsConnection.Unsupported"); }
     }
     private async void ScanClicked(object sender, RoutedEventArgs e) => await Run(async (client, token) => {
         var selected = InstanceBox.SelectedItem as TopSolidInstanceInfo;
         var instances = await client.GetConnectionInstancesAsync(token);
         InstanceBox.ItemsSource = instances;
         InstanceBox.SelectedItem = instances.FirstOrDefault(i => i.ProcessId == selected?.ProcessId && i.StartTimeUtcTicks == selected.StartTimeUtcTicks);
-        var version = VersionBox.Text;
-        VersionBox.ItemsSource = instances.Select(i => i.Version).Distinct().ToArray(); VersionBox.Text = version;
-        Feedback.Text = StudioStrings.Get("TsConnection.Found", instances.Count);
+        var version = (VersionBox.SelectedItem as string ?? VersionBox.Text).Trim();
+        SetVersionOptions(version, instances.Select(i => i.Version));
+        var matchingCount = string.IsNullOrWhiteSpace(version) ? instances.Count : instances.Count(i => string.Equals(i.Version, version, StringComparison.OrdinalIgnoreCase));
+        Feedback.Text = matchingCount == 1 && !string.IsNullOrWhiteSpace(version)
+            ? StudioStrings.Get("TsConnection.FoundSingle", version)
+            : StudioStrings.Get("TsConnection.Found", instances.Count);
     }, discovery: true);
+
+    private void SetVersionOptions(string? selected, IEnumerable<string>? discovered = null)
+    {
+        var options = (discovered ?? Array.Empty<string>())
+            .Append(selected ?? "")
+            .Where(version => !string.IsNullOrWhiteSpace(version))
+            .Select(version => version.Trim())
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(version => version, StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+        VersionBox.ItemsSource = options;
+        VersionBox.SelectedItem = options.FirstOrDefault(version => string.Equals(version, selected?.Trim(), StringComparison.OrdinalIgnoreCase));
+    }
 
     private async void TestClicked(object sender, RoutedEventArgs e) => await Run(async (client, token) => {
         var result = await client.CallToolAsync("topsolid_get_status", new JObject(), token);
@@ -101,10 +118,9 @@ public partial class TopSolidConnectionEditor : UserControl
             .Select(b => { try { return JObject.Parse((string?)b["text"] ?? "{}"); } catch (JsonException) { return new JObject(); } }).FirstOrDefault() ?? new JObject();
         if (!TopSolidConnectionStatus.IsConnected(result))
         {
-            var detail = (string?)status["detail"] ?? "";
             App.DiagnosticLog.Write("warning", "topsolid.connectionTest", data: status);
-            var reason = detail.Contains(": ", StringComparison.Ordinal) ? detail[(detail.IndexOf(": ", StringComparison.Ordinal) + 2)..] : detail;
-            Feedback.Text = StudioStrings.Get("TsConnection.Failed") + (StudioStrings.KeyForText(reason) != null ? " " + StudioStrings.Text(reason) : "");
+            var localizedReason = TopSolidConnectionStatus.FailureText(result);
+            Feedback.Text = StudioStrings.Get("TsConnection.Failed") + (localizedReason.Length == 0 ? "" : " " + localizedReason);
             return;
         }
         var license = await client.GetLicenseStatusAsync(token);

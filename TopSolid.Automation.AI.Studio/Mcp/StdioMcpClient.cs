@@ -122,7 +122,14 @@ public sealed class StdioMcpClient : IConfirmableMcpClient, IGraphicPreviewClien
     }
 
     public async Task<McpToolResult> CallToolAsync(string name, JObject arguments, CancellationToken cancellationToken)
-        => await CallToolCoreAsync(name, arguments, null, cancellationToken);
+    {
+        if (name != "topsolid_pick_cam_parameter_value") return await CallToolCoreAsync(name, arguments, null, cancellationToken);
+        // IUser runs until the operator accepts or presses Escape in TopSolid.
+        // Keep the process/request alive while native interaction owns the UI.
+        await lifecycleGate.WaitAsync(cancellationToken);
+        try { return await CallToolCoreAsync(name, arguments, null, cancellationToken); }
+        finally { lifecycleGate.Release(); }
+    }
 
     public async Task<TopSolidLicenseStatus> GetLicenseStatusAsync(CancellationToken cancellationToken)
     {
@@ -223,7 +230,7 @@ public sealed class StdioMcpClient : IConfirmableMcpClient, IGraphicPreviewClien
         {
             var parameters = new JObject { ["name"] = name, ["arguments"] = arguments.DeepClone() };
             if (confirmationToken != null) parameters["_meta"] = new JObject { ["confirmationToken"] = confirmationToken };
-            var response = await RequestAsync("tools/call", parameters, cancellationToken, confirmationToken != null);
+            var response = await RequestAsync("tools/call", parameters, cancellationToken, confirmationToken != null || name == "topsolid_pick_cam_parameter_value");
             if (response["content"] is not JArray) throw new IOException("Invalid MCP tool result: missing content.");
             return response.ToObject<McpToolResult>() ?? throw new IOException("Invalid MCP tool result.");
         }
@@ -257,7 +264,7 @@ public sealed class StdioMcpClient : IConfirmableMcpClient, IGraphicPreviewClien
                 {
                     ["jsonrpc"] = "2.0", ["id"] = id, ["method"] = method, ["params"] = parameters
                 }.ToString(Formatting.None).AsMemory(), mutation ? CancellationToken.None : timeout.Token);
-                // Vendor modification calls cannot safely be cancelled. Let commit/rollback finish.
+                // Let commit/rollback or the user's native selection finish before disconnecting.
                 envelope = mutation ? await completion.Task : await completion.Task.WaitAsync(timeout.Token);
             }
             catch (OperationCanceledException)
@@ -270,7 +277,9 @@ public sealed class StdioMcpClient : IConfirmableMcpClient, IGraphicPreviewClien
             catch (Exception ex) when (mutation)
             {
                 mutationOutcomeUncertain = true;
-                throw new IOException("The connection failed during a CAD change. Its outcome is unknown. Inspect TopSolid before retrying. The server was not forcibly stopped.", ex);
+                throw new IOException((string?)parameters["name"] == "topsolid_pick_cam_parameter_value"
+                    ? "The connection failed during native selection. Its outcome is unknown. Finish or cancel the selection in TopSolid before reconnecting. No parameter change was requested."
+                    : "The connection failed during a CAD change. Its outcome is unknown. Inspect TopSolid before retrying. The server was not forcibly stopped.", ex);
             }
             if (envelope["error"] is JObject error)
                 throw new McpRequestException($"MCP {method}: {(string?)error["message"] ?? "Protocol error"} ({error["code"]}).");

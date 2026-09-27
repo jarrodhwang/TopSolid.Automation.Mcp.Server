@@ -17,6 +17,7 @@ public sealed class AiMessage
     public string Content { get; set; } = "";
     // Original typed intent stays separate from untrusted attachment text.
     public string? UserIntent { get; set; }
+    public bool IsApplicationFeedback { get; set; }
     public IReadOnlyList<AiImage> Images { get; set; } = Array.Empty<AiImage>();
     public string? ToolCallId { get; set; }
     public string? ToolName { get; set; }
@@ -69,6 +70,8 @@ public sealed class AiReply
 
 public sealed class AiProviderException : Exception
 {
-    public AiProviderException(string message, System.Net.HttpStatusCode? statusCode = null) : base(message) { StatusCode = statusCode; }
+    public AiProviderException(string message, System.Net.HttpStatusCode? statusCode = null, bool emptyResponse = false) : base(message)
+    { StatusCode = statusCode; EmptyResponse = emptyResponse; }
     public System.Net.HttpStatusCode? StatusCode { get; }
+    public bool EmptyResponse { get; }
 }

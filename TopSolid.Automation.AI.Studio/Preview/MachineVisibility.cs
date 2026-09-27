@@ -11,17 +11,18 @@ internal sealed class MachineVisibility
     internal IReadOnlyList<MachineElement> Roots { get; }
     private readonly IReadOnlyDictionary<int, PreviewScene> components;
     private readonly HashSet<int> machineIds;
+    private readonly int maximumTriangles;
     internal HashSet<int> Hidden { get; } = [];
-    internal MachineVisibility(IReadOnlyList<MachineElement> roots, IReadOnlyDictionary<int, PreviewScene> components, IEnumerable<int> machineIds)
-    { Roots = roots; this.components = components; this.machineIds = machineIds.ToHashSet(); }
+    internal MachineVisibility(IReadOnlyList<MachineElement> roots, IReadOnlyDictionary<int, PreviewScene> components, IEnumerable<int> machineIds, int maximumTriangles)
+    { Roots = roots; this.components = components; this.machineIds = machineIds.ToHashSet(); this.maximumTriangles = maximumTriangles; }
     internal PreviewScene Compose(PreviewScene work)
     {
         var scenes = new[] { work }.Concat(components.Where(p => !machineIds.Contains(p.Key) || !Hidden.Contains(p.Key)).Select(p => p.Value)).Where(s => s.Triangles > 0).ToArray();
-        return scenes.Length == 0 ? work : PreviewScene.Combine(scenes);
+        return scenes.Length == 0 ? work : PreviewScene.CombineWithLimit(maximumTriangles, scenes);
     }
     internal void Apply(IEnumerable<int> hidden) { Hidden.Clear(); Hidden.UnionWith(hidden.Where(machineIds.Contains)); }
 
-    internal static MachineVisibility FromExport(JArray nodes, int machineRoot, IReadOnlyDictionary<int, PreviewScene> components)
+    internal static MachineVisibility FromExport(JArray nodes, int machineRoot, IReadOnlyDictionary<int, PreviewScene> components, int maximumTriangles)
     {
         var machine = Descendants(machineRoot).Where(components.ContainsKey).ToHashSet();
         var used = new HashSet<int>();
@@ -34,7 +35,7 @@ internal sealed class MachineVisibility
                 if (Alias((int)child, 0) is { } item) roots.Add(item);
         // Preserve every rendered component if an older exporter has no matching native group.
         foreach (var id in machine.Where(i => !used.Contains(i))) roots.Add(new MachineElement(Name(id), [id], []));
-        return new MachineVisibility(roots, components, machine);
+        return new MachineVisibility(roots, components, machine, maximumTriangles);
 
         string Key(int id) => ((int?)nodes[id]["mesh"]) + "\n" + (string?)nodes[id]["name"];
         string Name(int id) => (string?)nodes[id]["name"] ?? "Component " + id;

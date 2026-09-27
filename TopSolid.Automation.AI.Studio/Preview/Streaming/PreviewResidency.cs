@@ -5,7 +5,7 @@ namespace TopSolid.Automation.AI.Studio.Preview.Streaming;
 internal readonly record struct PreviewCamera(PreviewPoint Target, Vector3 TowardCamera, Vector3 Up, double Width, double AspectRatio);
 internal sealed record PreviewResidencyPlan(IReadOnlyList<PreviewChunk> Detailed, IReadOnlyList<PreviewChunk> Proxies, long ResidentBytes);
 
-/// <summary>Orthographic frustum selection. Nonresident visible tiles retain a bounds proxy, never silently disappear.</summary>
+/// <summary>Orthographic frustum selection. Nonresident visible tiles are deferred, never allowed to blank the preview.</summary>
 internal static class PreviewResidency
 {
     internal static PreviewResidencyPlan Select(IReadOnlyList<PreviewChunk> chunks, PreviewCamera camera, long budget)
@@ -34,6 +34,15 @@ internal static class PreviewResidency
         {
             if (candidate.Chunk.ResidentBytes <= budget - used) { detailed.Add(candidate.Chunk); used += candidate.Chunk.ResidentBytes; }
             else proxies.Add(candidate.Chunk);
+        }
+        // The normal hardware floor is larger than one tile, but retain this
+        // guard for low-memory/driver-reported budgets. One bounded tile is a
+        // better first frame than an empty viewport; subsequent camera updates
+        // can refine the resident set.
+        if (detailed.Count == 0 && candidates.Count > 0)
+        {
+            var first = candidates[0].Chunk;
+            detailed.Add(first); proxies.Remove(first); used = first.ResidentBytes;
         }
         return new(detailed, proxies, used);
     }

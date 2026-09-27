@@ -35,7 +35,7 @@ public partial class MainWindow
     private void CamMode_Click(object sender, RoutedEventArgs e) => ChangeContextMode(cad: false);
     private void ChangeContextMode(bool cad)
     {
-        if (operation != null || loadingAttachments || closing) { RefreshContextModes(); return; }
+        if (composerBusy || operation != null || loadingAttachments || closing) { RefreshContextModes(); return; }
         var next = settings.ContextOptions.Snapshot();
         if (cad) next.Cad = !next.Cad; else next.Cam = !next.Cam;
         try
@@ -46,7 +46,7 @@ public partial class MainWindow
             RecordTrace("Context", $"CAD={next.Cad}; CAM={next.Cam}");
         }
         catch (Exception error) { ShowError(error); }
-        RefreshContextModes(); MessageBox.Focus();
+        RefreshContextModes();
     }
     private void RefreshContextModes()
     {
@@ -54,7 +54,15 @@ public partial class MainWindow
         cadMenu.IsChecked = settings.ContextOptions.Cad; camMenu.IsChecked = settings.ContextOptions.Cam;
         CadModeButton.Visibility = cadMenu.IsChecked ? Visibility.Visible : Visibility.Collapsed;
         CamModeButton.Visibility = camMenu.IsChecked ? Visibility.Visible : Visibility.Collapsed;
+        SetContextSuggestion(ContextSuggestion1, "CurrentDocument");
+        SetContextSuggestion(ContextSuggestion2, cadMenu.IsChecked ? "CreateSketch" : "ListProjects");
+        SetContextSuggestion(ContextSuggestion3, camMenu.IsChecked ? "CamOperations" : cadMenu.IsChecked ? "ListProjects" : "Capabilities");
         CamPaletteName.Text = settings.CamColorStandard.Name + (settings.CamColorStandard.Id==CamColorStandard.BuiltInId?"":" · v" + settings.CamColorStandard.Version);
+    }
+    private static void SetContextSuggestion(Button button, string key)
+    {
+        button.SetResourceReference(ContentControl.ContentProperty, "Ui.Chat." + key);
+        button.SetResourceReference(TagProperty, "Ui.Chat." + key + "Prompt");
     }
     private void EditCamPalette_Click(object sender, RoutedEventArgs e)
     {
@@ -101,7 +109,7 @@ public partial class MainWindow
     private Task<CamAutomationPlan?> ReviewCamAutomation(CamAutomationPlan plan, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        using var dialog = new CamAutomationReviewWindow(plan, settings.CamMethods, mcp) { Owner = this };
+        using var dialog = new CamAutomationReviewWindow(plan, settings.CamMethods) { Owner = this };
         using var cancel = token.Register(() => Dispatcher.BeginInvoke(() => dialog.Close()));
         var accepted = dialog.ShowDialog() == true; token.ThrowIfCancellationRequested();
         return Task.FromResult(accepted ? dialog.Result : null);

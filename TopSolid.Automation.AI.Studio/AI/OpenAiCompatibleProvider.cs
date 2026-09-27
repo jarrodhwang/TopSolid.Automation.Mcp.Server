@@ -15,10 +15,11 @@ public sealed class OpenAiCompatibleProvider : IAiProvider
     private readonly bool _gemini;
 
     public OpenAiCompatibleProvider(string baseUrl, string apiKey, string model,
-        HttpMessageHandler? handler = null, string authenticationHint = "Check the API key for this endpoint.", TimeSpan? requestTimeout = null)
+        HttpMessageHandler? handler = null, string authenticationHint = "Check the API key for this endpoint.", TimeSpan? requestTimeout = null,
+        bool allowRemoteHttp = false)
     {
         if (apiKey.Any(char.IsControl)) throw new ArgumentException("The API key contains invalid control characters.");
-        var endpoint = EndpointValidator.Validate(baseUrl, "Cloud base URL");
+        var endpoint = EndpointValidator.Validate(baseUrl, "Cloud base URL", allowRemoteHttp);
         _gemini = endpoint.Host == "generativelanguage.googleapis.com" && endpoint.AbsolutePath.TrimEnd('/') == "/v1beta/openai";
         _http = new AiHttpClient(endpoint, apiKey, handler,
             authenticationHint: authenticationHint, requestTimeout: requestTimeout);
@@ -48,9 +49,14 @@ public sealed class OpenAiCompatibleProvider : IAiProvider
         var body = new JObject
         {
             ["model"] = _model,
-            ["messages"] = new JArray(messages.Select(ToMessage)),
+            ["messages"] = ToMessages(messages),
             ["stream"] = false
         };
+        if (_gemini && body["messages"] is JArray geminiMessages &&
+            (string?)geminiMessages.LastOrDefault()?["role"] == "assistant")
+            throw new AiProviderException(
+                "The Gemini request was not sent because its conversation ends with an assistant/model turn. " +
+                "Studio needs a user continuation or the matching tool result before it can request another model response.");
         if (tools.Count > 0)
         {
             body["tools"] = ProviderJson.Tools(tools);
@@ -71,10 +77,27 @@ public sealed class OpenAiCompatibleProvider : IAiProvider
         if (content.Length == 0) content = ProviderJson.Text(message["refusal"]);
         var calls = ProviderJson.ParseToolCalls(message["tool_calls"], ollama: false);
         if (string.IsNullOrWhiteSpace(content) && calls.Count == 0)
-            throw new AiProviderException("The AI endpoint returned an empty response without any tool calls.");
+            throw new AiProviderException("The AI endpoint returned an empty response without any tool calls.", emptyResponse: true);
         return new AiReply { Content = content, ToolCalls = calls,
             Thinking = message["reasoning_content"] == null ? null : ProviderJson.Text(message["reasoning_content"]),
             ExtraContent = message["extra_content"] is JObject extra ? (JObject)extra.DeepClone() : null };
+    }
+
+    private JArray ToMessages(IReadOnlyList<AiMessage> messages)
+    {
+        var result = new JArray();
+        var conversationStarted = false;
+        foreach (var message in messages)
+        {
+            // Gemini extracts system messages from the conversation. A late repair
+            // instruction would otherwise leave the request ending in a model turn.
+            // Keep its position and scope while preserving all tool IDs/signatures.
+            if (_gemini && conversationStarted && message.Role == "system")
+                result.Add(ToMessage(ModelFeedback.Create(message.Content)));
+            else result.Add(ToMessage(message));
+            conversationStarted |= message.Role != "system";
+        }
+        return result;
     }
 
     private JObject ToMessage(AiMessage message)

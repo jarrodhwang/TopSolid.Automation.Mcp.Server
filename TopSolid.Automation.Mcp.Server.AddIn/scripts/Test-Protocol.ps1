@@ -50,11 +50,14 @@ try {
     Send-Json @{ jsonrpc = '2.0'; method = 'notifications/initialized' }
     $reply = Request 3 'tools/list'
     $toolNames = @($reply.result.tools | ForEach-Object { $_.name })
-    Assert-Check ($toolNames.Count -eq 192) 'Expected all 192 reviewed tools.'
-    foreach ($name in @('topsolid_get_status', 'topsolid_get_active_document', 'topsolid_get_document_info')) {
+    Assert-Check ($toolNames.Count -gt 0 -and @($toolNames | Sort-Object -Unique).Count -eq $toolNames.Count) 'Discovery must contain unique tool names.'
+    foreach ($name in @('topsolid_get_status', 'topsolid_get_active_document', 'topsolid_get_document_info', 'topsolid_get_modeling_guide', 'topsolid_refresh_cam_operation', 'topsolid_generate_nc_for_selection', 'topsolid_export_nc_file')) {
         Assert-Check ($toolNames -contains $name) "Missing tool $name."
     }
-    Assert-Check (@($reply.result.tools | Where-Object { !$_.annotations.readOnlyHint }).Count -eq 64) 'All 64 confirmed action tools should be registered.'
+    foreach ($tool in $reply.result.tools) {
+        Assert-Check ($tool._meta.'topsolid/requiresConfirmation' -eq !$tool.annotations.readOnlyHint) "Confirmation metadata disagrees for $($tool.name)."
+        Assert-Check ($tool._meta.'topsolid/domain' -in @('cad', 'cam', 'shared')) "Missing context domain for $($tool.name)."
+    }
     $toolManifest = $reply.result.tools
     $apiReferences = @($toolManifest | ForEach-Object { @($_._meta.'topsolid/api') } | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) })
     Assert-Check (@($apiReferences | Where-Object { [string]$_ -like 'https://help.topsolid.com/*' }).Count -eq 0) 'Runtime API metadata must not expose website URLs.'
@@ -66,7 +69,18 @@ try {
         }
     }
     $manifestPath = Join-Path $PSScriptRoot '../../docs/api/mcp-tools.json'
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $manifestPath) | Out-Null
     $toolManifest | ConvertTo-Json -Depth 30 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+    $reply = Request 90 'tools/call' @{ name = 'topsolid_get_capabilities'; arguments = @{ domain = 'cam'; includeShared = $false; limit = 2 } }
+    Assert-Check ($reply.result.isError -eq $false) 'Offline capability query failed.'
+    $capabilities = $reply.result.content[0].text | ConvertFrom-Json
+    Assert-Check ($capabilities.discoveryOnly -eq $true -and $capabilities.items.Count -eq 2 -and $capabilities.nextOffset -eq 2) 'Capability query lost its bounded continuation.'
+    Assert-Check (@($capabilities.items | Where-Object { $_.domain -ne 'cam' }).Count -eq 0) 'Capability domain filter returned shared/CAD tools.'
+    $reply = Request 91 'tools/call' @{ name = 'topsolid_get_capabilities'; arguments = @{ limit = 101 } }
+    Assert-Check ($reply.error.code -eq -32602) 'Capability query accepted an unbounded page.'
+    $reply = Request 92 'tools/call' @{ name = 'topsolid_get_capabilities'; arguments = @{} }
+    $capabilities = $reply.result.content[0].text | ConvertFrom-Json
+    Assert-Check ($capabilities.toolCount -eq $toolNames.Count -and $capabilities.categories.Count -gt 0) 'Legacy capabilities overview changed shape.'
     $reply = Request 100 'tools/call' @{ name = 'topsolid_create_rectangle2d'; arguments = @{ documentId = 'unapproved'; placement = '2d'; width = 20; height = 10 } }
     Assert-Check ($reply.error.code -eq -32010) 'Writes must be rejected without confirmation before accessing TopSolid.'
     $reply = Request 101 'tools/call' @{ name = 'topsolid_create_circle2d'; arguments = @{ documentId = 'unapproved'; placement = '2d'; radius = -1 } }

@@ -16,9 +16,15 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
     {
         private readonly CamParameters parameters;
         private readonly Func<ElementExId, string> operationName;
+        private bool nativeDetails;
+        private bool compositeWrites = true;
+        private CamParameterUnits units;
         internal CamParameterValues(CamParameters parameters, Func<ElementExId, string> operationName = null) { this.parameters = parameters; this.operationName = operationName ?? CamNames.OperationName; }
-        internal static CamParameterValues Native => new CamParameterValues(TopSolidCamHost.Parameters);
-        internal static readonly string[] ReadApi = ApiRefs.Cam("IParameters.GetParameters", "IParameters.GetName", "IParameters.GetFullName", "IParameters.GetLocalizedName", "IParameters.GetCategories", "IParameters.GetType", "IParameters.GetValue", "IParameters.IsReadOnly", "IParameters.ToStringValue", "IParameters.ToInvariantStringValue", "IParameters.GetEnumTypeName", "IParameters.GetParameterEnumValueNames", "IParameters.GetValueBoundValue", "IParameters.GetValueBoundElement", "IParameters.GetValueFeedRateValue", "IParameters.GetValueSpindleRateValue", "ParameterType", "IOperations.GetDescription").Concat(ApiRefs.Kernel("IElements.GetFriendlyName", "IElements.GetName")).ToArray();
+        internal static CamParameterValues Native => new CamParameterValues(TopSolidCamHost.Parameters) { nativeDetails = true,
+            compositeWrites = TopSolidHost.Application.Version == 720400128, units = new CamParameterUnits(TopSolidHost.Units) };
+        internal static bool Composite(string type) => type == "Bound" || type == "FeedRate" || type == "SpindleRate";
+        internal static string Component(string type) => type == "Bound" ? "boundValue" : type == "FeedRate" ? "feedRateValue" : "spindleRateValue";
+        internal static readonly string[] ReadApi = ApiRefs.Cam("IParameters.GetParameters", "IParameters.GetName", "IParameters.GetFullName", "IParameters.GetLocalizedName", "IParameters.GetCategories", "IParameters.GetType", "IParameters.GetValue", "IParameters.IsReadOnly", "IParameters.ToStringValue", "IParameters.ToInvariantStringValue", "IParameters.GetEnumTypeName", "IParameters.GetParameterEnumValueNames", "IParameters.GetValueBoundValue", "IParameters.GetValueBoundElement", "IParameters.GetValueFeedRateValue", "IParameters.GetValueSpindleRateValue", "ParameterType", "IOperations.GetDescription").Concat(ApiRefs.Kernel("IElements.GetFriendlyName", "IElements.GetName", "IUnits.SearchUnit", "IUnits.GetUnitCount", "IUnits.GetUnitSymbol", "IUnits.ConvertFromSI", "IUnits.ConvertToSI")).ToArray();
         internal static JObject Properties() => new JObject {
             ["element"] = Schema.Element(), ["preparationId"] = Schema.Text("Alternative CAM preparation ID; provide one target only.", 36),
             ["category"] = Schema.Text("Optional exact native category, such as CuttingConditions. Omit to inspect every operation parameter.", 128),
@@ -30,9 +36,10 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             var selected = all.Where(id => (string.IsNullOrWhiteSpace(category) || Categories(id.Name).Any(c => string.Equals(c, category, StringComparison.OrdinalIgnoreCase))) &&
                 (string.IsNullOrWhiteSpace(search) || id.Name.IndexOf(search, StringComparison.OrdinalIgnoreCase) >= 0)).ToList();
             var page = BatchRead.Page(selected, p, Identify, id => Read(id, true));
+            if (nativeDetails) CamParameterBridge.Enrich(operation, (JArray)page["items"]);
             page["operation"] = AutomationValues.Json(operation); page["totalOperationParameters"] = all.Count;
             page["scope"] = "Parameters inside this operation, including cutting conditions, strategy, tool and other categories. Follow nextOffset until hasMore=false; inspect failed rows separately.";
-            page["editGuidance"] = "For editSupported parameters use set_cam_parameter_value with exact name, valueType and typed value. Real values use SI and the exact returned unitType. Integer enums require a listed allowedValues.value. Literal edits replace current formulas/references. Unknown numeric limits are not inferred.";
+            page["editGuidance"] = "Use editSupported and the returned type/component metadata. Scalar and composite edits use set_cam_parameter_value; native geometry uses the explicit Studio selection workflow. Real values use SI and the exact returned unitType. Enums require a listed allowedValues.value. Literal edits replace current formulas/references. Unknown numeric limits are not inferred.";
             Try(page, "operationName", () => operationName(operation));
             return page;
         }
@@ -57,9 +64,13 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
         }
         internal JObject Read(ParameterId id, bool compact = false)
         {
-            var row = Identify(id); var type = parameters.GetType(id).ToString(); SmartObject value = null;
+            var row = Identify(id); SmartObject value = null;
+            Try(row, "valueType", () => parameters.GetType(id).ToString());
+            var type = (string)row["valueType"] ?? "Unclassified";
             row["valueType"] = type; row["categories"] = new JArray(Categories(id.Name));
             var knowsValue = Try(row, "value", () => { value = parameters.GetValue(id); return AutomationValues.Json(value); }) && value != null;
+            if (!knowsValue && type is "Real" or "Integer" or "Boolean" or "Text")
+                knowsValue = Try(row, "value", () => { value = parameters.GetNamedValue(id.ElementId, id.Name); return AutomationValues.Json(value); }) && value != null;
             Try(row, "fullName", () => parameters.GetFullName(id));
             Try(row, "simpleName", () => parameters.GetName(id));
             Try(row, "localizedName", () => parameters.GetLocalizedName(id));
@@ -73,7 +84,11 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             if (type == "Integer" || type == "Bound" || type == "FeedRate" || type == "SpindleRate") {
                 enumKnown = Try(row, "enumTypeName", () => parameters.GetEnumTypeName(id));
                 if (enumKnown && !string.IsNullOrWhiteSpace((string)row["enumTypeName"]))
-                    enumKnown = Try(row, "allowedValues", () => Choices(parameters.GetParameterEnumValueNames(id, false), parameters.GetParameterEnumValueNames(id, true)));
+                    enumKnown = Try(row, "allowedValues", () => {
+                        var names = parameters.GetParameterEnumValueNames(id, false); IList<string> labels = names;
+                        Try(row, "localizedChoicesAvailable", () => { var translated = parameters.GetParameterEnumValueNames(id, true); if (translated != null && translated.Count == names?.Count) labels = translated; return true; });
+                        return Choices(names, labels);
+                    });
             }
             if (type == "Boolean") row["allowedValues"] = new JArray(new JObject { ["value"] = false }, new JObject { ["value"] = true });
             if (type == "Bound") {
@@ -82,21 +97,34 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             }
             if (type == "FeedRate") Try(row, "feedRateValue", () => Real(parameters.GetValueFeedRateValue(id)));
             if (type == "SpindleRate") Try(row, "spindleRateValue", () => Real(parameters.GetValueSpindleRateValue(id)));
+            if (units != null) {
+                var numeric = Composite(type) ? row[Component(type)] as JObject : type == "Real" ? row : null;
+                if (numeric?["realValueSI"]?.Type is JTokenType.Integer or JTokenType.Float) Try(numeric, "displayUnit", () => units.Read(numeric));
+            }
             var scalar = type == "Real" || type == "Integer" || type == "Boolean" || type == "Text";
             var unitKnown = type != "Real" || value is SmartReal real && real.UnitType != UnitType.None;
-            row["editSupported"] = scalar && knowsValue && knowsReadOnly && !(bool)row["readOnly"] && unitKnown && enumKnown;
-            row["editGuidance"] = !scalar ? "The documented CAM SetValue API supports Real, Integer, Boolean and Text only. This composite/reference parameter can be inspected here; use its native TopSolid editor to change it." :
+            if (Composite(type)) {
+                var numeric = row[Component(type)] as JObject;
+                row["editableMode"] = enumKnown && row["allowedValues"] is JArray choices && choices.Count > 0 && row["integerValue"]?.Type == JTokenType.Integer;
+                row["editableValue"] = numeric?["realValueSI"]?.Type is JTokenType.Float or JTokenType.Integer && numeric["unitType"]?.Type == JTokenType.String && (string)numeric["unitType"] != "None";
+            }
+            row["editSupported"] = knowsReadOnly && !(bool)row["readOnly"] &&
+                (scalar && knowsValue && unitKnown && enumKnown || compositeWrites && Composite(type) && ((bool?)row["editableMode"] == true || (bool?)row["editableValue"] == true));
+            row["editGuidance"] = !scalar ? Composite(type) ? "The composite adapter requires a supported host implementation and readable native mode or value metadata." : "This type requires a compatible native parameter adapter; inspect nativeEditorStatus and nativeEditorReason." :
                 !knowsValue || !knowsReadOnly || !enumKnown ? "Required native value/edit metadata could not be read. Refresh this parameter before proposing a change." :
                 (bool)row["readOnly"] ? "This parameter is computed or read-only in TopSolid." :
                 !unitKnown ? "TopSolid did not return a concrete real unit. Do not guess a unit or propose a change." :
                 "Use set_cam_parameter_value with this exact name and valueType. Real values use realValueSI and the returned unitType. Integer enums require a listed allowedValues.value. A literal edit replaces any current formula/reference.";
+            if (Composite(type) && (bool)row["editSupported"])
+                row["editGuidance"] = "Edit the native mode with integerValue and/or the stored numeric component with realValueSI and its exact unitType. A mode change can change the component unit: apply the mode and refresh before changing units. Each requested component is read back inside the undo transaction.";
             row["rangeConstraints"] = "Numeric minimum/maximum constraints are not exposed by this CAM IParameters interface; no range has been inferred.";
             if (compact) {
                 foreach (var key in new[] { "fullName", "simpleName", "localizedName", "friendlyName", "rangeConstraints", "valueConvention" }) row.Remove(key);
-                if (scalar) row.Remove("value");
+                if (scalar || Composite(type)) row.Remove("value");
                 if ((bool)row["editSupported"]) row.Remove("editGuidance");
                 foreach (var key in new[] { "formula", "source", "unitSymbol" }) if (row[key]?.Type == JTokenType.Null) row.Remove(key);
             }
+            if (nativeDetails && !compact) CamParameterBridge.Enrich(id.ElementId, new JArray(row));
             return row;
         }
         internal static JObject Real(SmartReal value)
@@ -108,7 +136,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             if (value is SmartReal real) {
                 row["smartType"] = real.Type.ToString(); row["unitType"] = real.UnitType.ToString(); row["unitSymbol"] = real.UnitSymbol;
                 row["realValueSI"] = real.Value; row["valueConvention"] = "SI; unitSymbol describes native display units, not the numeric realValueSI. Copy unitType exactly; do not infer it from the parameter name.";
-                row["formula"] = real.Formula; row["source"] = AutomationValues.Json(real.ElementId);
+                row["formula"] = real.Formula; row["source"] = AutomationValues.Json(real.ElementId); row["tolerance"] = real.Tolerance;
             }
             else if (value is SmartInteger integer) { row["smartType"] = integer.Type.ToString(); row["integerValue"] = integer.Value; row["formula"] = integer.Formula; row["source"] = AutomationValues.Json(integer.ElementId); }
             else if (value is SmartBoolean boolean) { row["smartType"] = boolean.Type.ToString(); row["booleanValue"] = boolean.Value; row["formula"] = boolean.Formula; row["source"] = AutomationValues.Json(boolean.ElementId); }
@@ -140,7 +168,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
                         throw new ArgumentException("The live CAM unitType is " + (string)current["unitType"] + "; the proposal supplied " + (string)requested["unitType"] + ". Copy the live unitType and convert the requested value to SI before approval.");
                     var real = (double)requested["realValueSI"];
                     if (double.IsNaN(real) || double.IsInfinity(real)) throw new ArgumentException("CAM real values must be finite.");
-                    return new SmartReal(unit, real);
+                    return new SmartReal(unit, real) { UnitSymbol = (string)current["unitSymbol"], Tolerance = (string)current["tolerance"] };
                 case "Integer":
                     var integer = (int)requested["integerValue"];
                     if (!string.IsNullOrWhiteSpace((string)current["enumTypeName"]) && !(current["allowedValues"] as JArray ?? new JArray()).Any(v => (int)v["value"] == integer))
@@ -153,9 +181,67 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
         }
         internal JObject Set(ParameterId id, JObject requested)
         {
+            if (Composite((string)requested["valueType"])) return SetComposite(id, requested);
             var value = Preflight(id, requested, out var before);
             var changed = parameters.SetValue(id, value);
             var after = Read(id); Verify(after, requested);
+            after["changed"] = changed; after["beforeDisplayValue"] = before["displayValue"]?.DeepClone(); after["readBackVerified"] = true;
+            return after;
+        }
+        internal static void ValidateInput(JObject requested)
+        {
+            MutationReferences.Validate(requested);
+            ValidateValueInput(requested);
+        }
+        private static void ValidateValueInput(JObject requested)
+        {
+            if (!Composite((string)requested["valueType"])) { ScalarInput.ValidateValue(requested); return; }
+            if (requested["booleanValue"] != null || requested["textValue"] != null || requested["integerValue"] == null && requested["realValueSI"] == null ||
+                (requested["realValueSI"] != null) != (requested["unitType"] != null))
+                throw new ArgumentException("A composite CAM edit requires a mode integer and/or a real component with its exact unitType.");
+        }
+        internal JObject Preview(ParameterId id, JObject requested)
+        {
+            var current = Read(id);
+            if (Composite((string)requested["valueType"])) ValidateComposite(current, requested);
+            else Build(current, requested);
+            return current;
+        }
+        private static void ValidateComposite(JObject current, JObject requested)
+        {
+            ValidateValueInput(requested);
+            if ((string)current["valueType"] != (string)requested["valueType"] || (bool?)current["editSupported"] != true || (bool?)current["readOnly"] != false)
+                throw new ArgumentException("The CAM parameter type or editability changed. Refresh the parameter.");
+            if (requested["integerValue"] != null && ((bool?)current["editableMode"] != true ||
+                !(current["allowedValues"] as JArray ?? new JArray()).Any(v => JToken.DeepEquals(v["value"], requested["integerValue"]))))
+                throw new ArgumentException("Choose an available native composite mode.");
+            if (requested["realValueSI"] != null) {
+                var component = (JObject)current[Component((string)current["valueType"])];
+                if ((bool?)current["editableValue"] != true || (string)component?["unitType"] != (string)requested["unitType"] ||
+                    requested["realValueSI"].Type is not (JTokenType.Float or JTokenType.Integer) ||
+                    double.IsNaN((double)requested["realValueSI"]) || double.IsInfinity((double)requested["realValueSI"]))
+                    throw new ArgumentException("The composite numeric value requires its live unit and a finite value.");
+            }
+        }
+        private JObject SetComposite(ParameterId id, JObject requested)
+        {
+            var before = Preview(id, requested); var changed = false;
+            // Installed 7.20 implements these overloads although the public SetValue remarks
+            // still describe only scalar types. Native rejection/readback mismatch rolls back.
+            if (requested["integerValue"] != null) changed |= parameters.SetValue(id, new SmartInteger((int)requested["integerValue"]));
+            if (requested["realValueSI"] != null) {
+                var live = Read(id); ValidateComposite(live, requested);
+                var numeric = (JObject)live[Component((string)requested["valueType"])];
+                changed |= parameters.SetValue(id, new SmartReal(ParameterValueInput.Unit(requested), (double)requested["realValueSI"]) {
+                    UnitSymbol = (string)numeric["unitSymbol"], Tolerance = (string)numeric["tolerance"] });
+            }
+            var after = Read(id);
+            var component = after[Component((string)requested["valueType"])] as JObject;
+            if ((string)after["valueType"] != (string)requested["valueType"] ||
+                requested["integerValue"] != null && !JToken.DeepEquals(after["integerValue"], requested["integerValue"]) ||
+                requested["realValueSI"] != null && (component?["realValueSI"]?.Type is not (JTokenType.Float or JTokenType.Integer) ||
+                (string)component["unitType"] != (string)requested["unitType"] || !ParameterValueInput.Close((double)component["realValueSI"], (double)requested["realValueSI"])))
+                throw new InvalidOperationException("CAM composite readback differs from the requested value. Rolling back this modification.");
             after["changed"] = changed; after["beforeDisplayValue"] = before["displayValue"]?.DeepClone(); after["readBackVerified"] = true;
             return after;
         }

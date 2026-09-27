@@ -51,7 +51,7 @@ internal static class CamDocumentBrowseTests
         var documentBefore = await client.CallToolAsync("topsolid_get_document_info", new JObject { ["documentId"] = selectedDocument }, token);
         var step = 0; var operationCount = 0;
         using var model = new FakeAiProvider();
-        var session = new ChatSession(model, client)
+        var session = new ChatSession(new WorkflowAiProvider(model, PdmBrowseTool.Name), client)
         {
             AskUserAsync = async (q, ct) =>
             {
@@ -91,13 +91,31 @@ internal static class CamDocumentBrowseTests
             var step = 0;
             async Task Render(UserQuestion question)
             {
+                if (PdmBrowserWindow.IsPdmQuestion(question))
+                {
+                    var pdm = new PdmBrowserWindow(client, question: question) { Owner = owner, ShowInTaskbar = false, ShowActivated = false,
+                        WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
+                    try
+                    {
+                        pdm.Show(); await pdm.Dispatcher.InvokeAsync(pdm.UpdateLayout, DispatcherPriority.ApplicationIdle);
+                        render(pdm, "cam-document-step-" + ++step + ".png");
+                    }
+                    finally { pdm.Close(); }
+                    return;
+                }
                 var window = new QuestionWindow(question) { Owner = owner, ShowInTaskbar = false, ShowActivated = false,
                     WindowStartupLocation = WindowStartupLocation.Manual, Left = -20000, Top = -20000 };
                 try
                 {
                     window.Show();
                     await window.Dispatcher.InvokeAsync(window.UpdateLayout, DispatcherPriority.ApplicationIdle);
-                    Check.Equal(question.CanGoBack ? Visibility.Visible : Visibility.Collapsed, ((Button)window.FindName("PreviousStep")).Visibility, "Back visibility is wrong");
+                    var flowNavigation = question.DialogFlowKey != null && question.Kind == "select";
+                    Check.Equal(flowNavigation ? Visibility.Visible : Visibility.Collapsed, ((Button)window.FindName("NavigationPrevious")).Visibility, "Top back visibility is wrong");
+                    Check.Equal(flowNavigation ? Visibility.Visible : Visibility.Collapsed, ((Button)window.FindName("NavigationNext")).Visibility, "Top next visibility is wrong");
+                    Check.Equal(flowNavigation && question.CanGoBack, ((Button)window.FindName("NavigationPrevious")).IsEnabled, "Top back enabled state is wrong");
+                    Check.Equal(flowNavigation && question.LoadMoreAsync != null, ((Button)window.FindName("NavigationNext")).IsEnabled, "Top next enabled state is wrong");
+                    Check.True(((Image)window.FindName("NavigationPreviousIcon")).Source != null && ((Image)window.FindName("NavigationNextIcon")).Source != null, "Navigation arrow icons are missing");
+                    Check.Equal(Visibility.Collapsed, ((Button)window.FindName("PreviousStep")).Visibility, "Flow back button remained in the footer");
                     Check.Equal(question.IsBrowse ? Visibility.Collapsed : Visibility.Visible, ((Button)window.FindName("ContinueQuestion")).Visibility, "Wrong selection/browse mode");
                     if (question.HasNavigationContext && question.Context.Length > 0)
                         Check.Equal(question.Context, ((TextBlock)window.FindName("QuestionContext")).Text, "Document path missing in UI");
@@ -122,18 +140,46 @@ internal static class CamDocumentBrowseTests
 
     internal static async Task Run()
     {
-        foreach (var text in new[] { "show cam operation list", "just cam operation list", "list operations", "가공 도큐먼트의 오퍼레이션을 리스트를 볼래, 가공 도큐먼트 먼저 선택하고",
-                     "아니 project --> 그 안의 도큐먼트 리스트를 먼저 보여줘서 가공 도큐먼트를 먼저 선택하게 해줘야지" })
+        foreach (var text in new[] { "show cam operation list", "just cam operation list", "list operations", "프로젝트 보여줘", "프로젝트를 보여줘", "파일 보여줘", "CAM 보여줘", "파트 파일 보여줘", "Methods Training - 7.20 프로젝트에서 파트 세팅 도큐먼트를 찾아서 선택 다이얼로그로 보여줘", "프로젝트에서 CAM 도큐먼트를 선택하고, 같은 다이얼로그 흐름에서 해당 도큐먼트의 가공 작업 목록을 보여줘. 문서나 작업을 변경하지 마.", "가공 도큐먼트의 오퍼레이션을 리스트를 볼래, 가공 도큐먼트 먼저 선택하고",
+                      "아니 project --> 그 안의 도큐먼트 리스트를 먼저 보여줘서 가공 도큐먼트를 먼저 선택하게 해줘야지", "프로젝트 리스트 및 도큐먼트,폴더 3d 프리뷰 다어일로그 띄워줘" })
             Check.True(CamDocumentBrowseRequest.Matches(text), "Logged request missed staged browsing: " + text);
         foreach (var text in new[] { "show current cam operations", "change cam operation feed", "preview cam operations", "explain project documents" })
             Check.True(!CamDocumentBrowseRequest.Matches(text), "Unrelated request captured: " + text);
+
+        var integratedClient = new Client("loaded"); var integratedShown = 0;
+        var integrated = await CamDocumentBrowseRequest.Run("프로젝트 리스트 및 도큐먼트,폴더 3d 프리뷰 다어일로그 띄워줘", integratedClient,
+            null, async (question, _) =>
+            {
+                integratedShown++;
+                Check.True(question.IsBrowse && question.Choices.All(choice => choice.Kind == "project"), "Integrated PDM preview did not start at projects");
+                await Task.CompletedTask;
+            }, null, _ => { }, CancellationToken.None);
+        Check.True(integrated != null && integratedShown == 1, "Integrated PDM preview did not use the single browse dialog route");
+
+        var scopedClient = new Client("loaded");
+        var selectedProject = SelectedPdmDocument.FromRow(JObject.Parse("{kind:'project',name:'Project B',pdmObjectId:'p2'}"))!;
+        var scoped = await CamDocumentBrowseRequest.Run("문서 보여줘", scopedClient, async (q, ct) =>
+        {
+            while (q.HasMore) q = await q.LoadMoreAsync!(ct);
+            return q.Answer(selectedKeys: [q.Choices.Last().Key]);
+        }, null, null, _ => { }, CancellationToken.None, selectedProject);
+        Check.True(scopedClient.Calls.All(c => c.Name == "topsolid_list_pdm_children"), "Remembered project reopened the root picker");
+        Check.Equal("doc-selected-17", SelectedPdmDocument.FromTurn(scoped!)?.DocumentId, "Scoped document confirmation lost its revision");
+        Check.True(SelectedPdmDocument.FromTurn(scoped!)!.Location.Contains("Project B / CAM folder"), "Confirmed navigation path was not saved");
+
+        Check.True(CamDocumentBrowseRequest.IsPartDocument(JObject.Parse("{extension:'.TopPrt'}")), "Native part extension was not recognized");
+        Check.True(CamDocumentBrowseRequest.IsPartDocument(JObject.Parse("{extension:'.TopNewPrtSet'}")), "Native new part-setting extension was not recognized");
+        Check.True(CamDocumentBrowseRequest.IsPartDocument(JObject.Parse("{extension:'.TopPrtSet'}")), "Native legacy part-setting extension was not recognized");
+        Check.True(CamDocumentBrowseRequest.IsPartDocument(JObject.Parse("{typeFullName:'TopSolid.Cam.NC.Kernel.DB.PartSetting.Documents.PartSettingDocument'}")), "Native part-setting type was not recognized");
+        Check.True(!CamDocumentBrowseRequest.IsPartDocument(JObject.Parse("{extension:'.TopMillTurn'}")), "CAM document leaked into part picker");
 
         foreach (var mode in new[] { "loaded", "open", "decline", "tampered", "foreign", "cancel", "back", "empty", "bad-page", "forged" })
         {
             var client = new Client(mode);
             using var model = new FakeAiProvider();
             var stage = 0; var shown = 0; var confirmations = 0;
-            var session = new ChatSession(model, client)
+            var session = new ChatSession(new WorkflowAiProvider(model, mode == "open"
+                ? [PdmBrowseTool.Name, null, null, PdmBrowseTool.Name] : [PdmBrowseTool.Name, PdmBrowseTool.Name]), client)
             {
                 AskUserAsync = async (question, token) =>
                 {
@@ -148,9 +194,9 @@ internal static class CamDocumentBrowseTests
                         return question.Answer(selectedKeys: [question.Choices.Last().Key]);
                     }
                     Check.True(question.CanGoBack, "Document step cannot return to parent");
-                    Check.True(question.Choices.All(c => c.Kind == "document"), "Project/operation mixed into document picker");
                     if (mode == "empty")
                     {
+                        Check.True(question.Choices.All(c => c.Kind == "document"), "Project/operation mixed into empty document picker");
                         Check.Equal(0, question.Choices.Count, "Non-CAM document leaked into CAM picker");
                         Check.True(question.Context.Contains("No matching"), "Empty folder guidance missing");
                         return null;
@@ -158,11 +204,13 @@ internal static class CamDocumentBrowseTests
                     if (mode == "back" && stage == 3) return UserQuestion.Back();
                     if (stage == 2 || mode == "back" && stage == 4)
                     {
+                        Check.True(question.Choices.All(c => c.Kind == "folder"), "Folder row lost its native folder kind");
                         Check.Equal("Project B", question.Context, "Wrong selected project context");
                         Check.Equal("CAM folder", question.Choices.Single().Label, "Wrong project's documents");
                     }
                     else
                     {
+                        Check.True(question.Choices.All(c => c.Kind == "document"), "Project/folder picker mixed non-document rows");
                         Check.True(question.Context.Contains("Project B → CAM folder"), "Folder path lost");
                         Check.Equal("Chosen CAM", question.Choices.Single().Label, "Filtered paging lost the CAM document");
                         if (mode == "forged") return new QuestionAnswer(JObject.Parse("{status:'answered',selected:[{value:{documentId:'other'}}]}"), "forged");
@@ -191,11 +239,39 @@ internal static class CamDocumentBrowseTests
             var errors = new List<string>();
             session.Trace += t => { if (t.Kind == "Tool error") errors.Add(t.Text); };
             await session.SendAsync("가공 도큐먼트의 오퍼레이션을 리스트를 볼래, 가공 도큐먼트 먼저 선택하고", CancellationToken.None);
-            var succeeds = mode is "loaded" or "open" or "back";
+            var succeeds = mode is "loaded" or "back";
             Check.Equal(succeeds ? 1 : 0, shown, "Unexpected operations dialog: " + mode + " " + string.Join("; ", errors));
-            Check.Equal(mode == "open" ? 1 : 0, client.Opened, "Unexpected native open: " + mode);
-            Check.Equal(mode is "open" or "decline" ? 1 : 0, confirmations, "Unexpected approval: " + mode);
+            Check.Equal(0, client.Opened, "Document browsing opened a document without an explicit user request: " + mode);
+            Check.Equal(0, confirmations, "Document browsing requested approval for an implicit document open: " + mode);
             Check.Equal(0, model.CompletionCount, "Staged browse fell through to model: " + mode);
+            if (mode is "forged" or "cancel")
+                Check.True(SelectedPdmDocument.FromTurn(session.GetConversationSnapshot().Last()) == null, "Rejected or cancelled navigation became durable context");
+            if (mode == "loaded")
+            {
+                var beforeContextCalls = client.Calls.Count;
+                var beforeStage = stage;
+                await session.SendAsync("show cam operation list", CancellationToken.None);
+                Check.Equal(2, shown, "A loaded selected document reopened the PDM picker on the next turn");
+                Check.Equal(beforeStage, stage, "The remembered document still asked for a project/folder/document selection");
+                Check.True(client.Calls.Skip(beforeContextCalls).All(c => c.Name == CamSelectionRequest.Tool), "The remembered-document route queried PDM projects or folders");
+            }
+            if (mode == "open")
+            {
+                model.Reply = (round, _, _) => Task.FromResult(round == 1
+                    ? FakeAiProvider.ToolReply(new AiToolCall { Id = "open-selected", Name = "topsolid_open_document",
+                        Arguments = new JObject { ["documentId"] = "doc-selected-17" } })
+                    : new AiReply { Content = "opened" });
+                var beforeOpenCalls = client.Calls.Count;
+                await session.SendAsync("그 문서 열어줘", CancellationToken.None);
+                Check.Equal(2, model.CompletionCount, "Explicit open did not use the remembered document context");
+                Check.True(model.Requests[0][0].Content.Contains("Remembered PDM selection", StringComparison.Ordinal) &&
+                    model.Requests[0][0].Content.Contains("doc-selected-17", StringComparison.Ordinal), "Exact selected revision was not supplied to the next model turn");
+                Check.True(client.Calls.Skip(beforeOpenCalls).All(c => c.Name == CamSelectionRequest.Tool), "Explicit open reopened the PDM picker");
+                await session.SendAsync("show cam operation list", CancellationToken.None);
+                Check.Equal(1, shown, "An explicitly opened remembered document did not reuse its new revision");
+                Check.True(client.Calls.Skip(beforeOpenCalls).Where(c => c.Name == CamSelectionRequest.Tool)
+                    .All(c => (string?)c.Args["documentId"] == "opened-revision"), "The opened document revision was not used for the next CAM read");
+            }
         }
     }
 

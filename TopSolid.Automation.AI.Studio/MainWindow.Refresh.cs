@@ -31,7 +31,7 @@ public partial class MainWindow
             var modelStarted = Interlocked.Read(ref modelRequestStartedTicks);
             if (modelStarted > 0) connectionHealth.Pending("AiRuntime", "Health.AiPending", new DateTimeOffset(modelStarted, TimeSpan.Zero));
             else connectionHealth.FinishPending("AiRuntime");
-            connectionHealth.Tick(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(8));
+            connectionHealth.Tick(DateTimeOffset.UtcNow, TimeSpan.FromSeconds(8), settings.RequestTimeout());
             UpdateConnectionIndicator();
             if (!refreshRunning && modelStarted == 0) connectionTimer.Stop();
         };
@@ -42,7 +42,7 @@ public partial class MainWindow
     {
         if (loading || refreshRunning) return;
         connectionHealth.Remove("AiRuntime");
-        var missing = string.IsNullOrWhiteSpace(ModelBox.Text) || string.IsNullOrWhiteSpace(EndpointBox.Text) ||
+        var missing = string.IsNullOrWhiteSpace(SelectedModelId) || string.IsNullOrWhiteSpace(EndpointBox.Text) ||
             (visibleProvider != "Ollama" && CloudServiceBox.SelectedValue as string != "custom" && string.IsNullOrWhiteSpace(ApiKeyBox.Password));
         connectionHealth.Set("Ai", missing ? ConnectionSeverity.Error : ConnectionSeverity.Warning, missing ? "Health.AiConfiguration" : "Health.AiChanged");
     }
@@ -74,18 +74,26 @@ public partial class MainWindow
 
     private async void Refresh_Click(object sender, RoutedEventArgs e)
     {
-        if (closing || connectionDialog != null) return;
-        // Keep license details reachable even when every connection is healthy.
-        {
-            var dialog = new ConnectionStatusWindow(startupLicenseStatus) { Owner = this };
-            connectionDialog = dialog;
-            dialog.Update(connectionHealth, operation == null && !refreshRunning && !mcp.IsMutationInFlight);
-            bool retry;
-            try { retry = dialog.ShowDialog() == true; }
-            finally { connectionDialog = null; }
-            if (!retry) return;
-        }
         await RefreshConnectionsAsync();
+    }
+
+    private async void Refresh_RightClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (closing || connectionDialog != null) return;
+
+        // The primary action is an immediate refresh; the secondary action exposes
+        // the detailed, read-only connection state without starting a check.
+        var dialog = new ConnectionStatusWindow(startupLicenseStatus) { Owner = this };
+        connectionDialog = dialog;
+        dialog.Update(connectionHealth, operation == null && !refreshRunning && !mcp.IsMutationInFlight);
+        bool retry;
+        try
+        {
+            retry = dialog.ShowDialog() == true;
+        }
+        finally { connectionDialog = null; }
+        if (retry) await RefreshConnectionsAsync();
     }
 
     private async Task RefreshConnectionsAsync()
@@ -188,20 +196,26 @@ public partial class MainWindow
     private async Task CheckAiConnection(CancellationToken token)
     {
         var selected = settings.Provider == AppSettings.OllamaProvider ? settings.OllamaModel : settings.CloudModel;
-        if (string.IsNullOrWhiteSpace(selected) || (settings.Provider != AppSettings.OllamaProvider && settings.CloudService != "custom" && string.IsNullOrWhiteSpace(settings.ApiKey)))
+        // Discovery is also what populates both the composer selector and the
+        // settings selector. A model is not required to discover the catalog;
+        // users need that catalog precisely when no model has been selected yet.
+        if (settings.Provider != AppSettings.OllamaProvider && settings.CloudService != "custom" && string.IsNullOrWhiteSpace(settings.ApiKey))
         {
             modelStatus = "not configured";
             connectionHealth.Set("Ai", ConnectionSeverity.Error, "Health.AiConfiguration");
             return;
         }
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
-        deadline.CancelAfter(TimeSpan.FromSeconds(20));
+        deadline.CancelAfter(settings.RequestTimeout());
         try
         {
             var models = await RefreshModelList(deadline.Token, openSelector: false);
             var available = models.Contains(selected, StringComparer.Ordinal) ||
                 (settings.Provider == AppSettings.OllamaProvider && !selected.Contains(':') && models.Contains(selected + ":latest", StringComparer.Ordinal));
-            connectionHealth.Set("Ai", available ? ConnectionSeverity.Ready : ConnectionSeverity.Warning, available ? "Health.AiReady" : "Health.AiNotListed");
+            if (string.IsNullOrWhiteSpace(selected))
+                connectionHealth.Set("Ai", ConnectionSeverity.Error, "Health.AiConfiguration");
+            else
+                connectionHealth.Set("Ai", available ? ConnectionSeverity.Ready : ConnectionSeverity.Warning, available ? "Health.AiReady" : "Health.AiNotListed");
             // Discovery cannot prove that an earlier inference quota error has recovered.
         }
         catch (Exception error)
@@ -223,15 +237,20 @@ public partial class MainWindow
         using var candidate = ProviderFactory.Create(settings);
         var models = await candidate.ListModelsAsync(token);
         token.ThrowIfCancellationRequested();
-        var selected = ModelBox.Text.Trim();
-        // Preserve the configured value when a provider omits it from discovery so
-        // an editable selector continues to have a SelectedItem and icon.
-        var discoveredModels = string.IsNullOrWhiteSpace(selected) ? models : models.Append(selected);
-        ModelBox.ItemsSource = ModelIconCatalog.CreateOptions(discoveredModels, visibleProvider, settings.CloudService);
-        ModelBox.SelectedValue = selected;
-        ModelBox.Text = selected;
+        var selected = SelectedModelId;
+        // A successful discovery is authoritative. Do not append a previously
+        // saved model that belongs to another server; that makes a local model
+        // appear available when the configured remote server does not advertise it.
+        var selectedFromServer = models.Contains(selected, StringComparer.Ordinal)
+            ? selected
+            : visibleProvider == AppSettings.OllamaProvider && !selected.Contains(':')
+                ? models.FirstOrDefault(model => model.Equals(selected + ":latest", StringComparison.Ordinal)) ?? ""
+                : "";
+        ModelBox.ItemsSource = ModelIconCatalog.CreateOptions(models, visibleProvider, settings.CloudService);
+        ModelBox.SelectedValue = selectedFromServer;
         modelStatus = $"{models.Count} models listed; inference not tested";
-        RecordTrace("Models", modelStatus);
+        var endpoint = visibleProvider == AppSettings.OllamaProvider ? settings.OllamaServerUrl : settings.CloudBaseUrl;
+        RecordTrace("Models", $"{modelStatus}; endpoint={endpoint.Trim().TrimEnd('/')}/");
         SettingsFeedback.Text = LocalizedModelStatus();
         if (openSelector)
             _ = Dispatcher.BeginInvoke(new Action(() => { if (!closing) SettingsModelBox.IsDropDownOpen = models.Count > 0; }));

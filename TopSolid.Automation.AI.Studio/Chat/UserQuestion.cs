@@ -45,6 +45,10 @@ public sealed class UserQuestion
     internal bool HasNavigationContext { get; init; }
     internal static QuestionAnswer Back() => new(new JObject { ["status"] = "back" }, "");
     public bool IsBrowse { get; internal init; }
+    // A staged picker keeps one native window open while the owning workflow
+    // moves from project to folder to document. Other questions retain the
+    // normal modal lifecycle.
+    internal string? DialogFlowKey { get; set; }
     // Only for an explicitly resolved operation preview, never a model-selected default.
     internal string? InitialInspectionKey { get; set; }
     public bool HasMore { get; internal init; }
@@ -214,11 +218,16 @@ internal sealed class QuestionSources
         if (input.Properties().Any(p => !allowed.Contains(p.Name))) throw new ArgumentException("Unknown question field.");
         var title = RequiredText(input, "question", 240);
         var kind = RequiredText(input, "kind", 16);
+        // Some local models use the UI word "input" for a free-text question.
+        // It has one safe interpretation; keep the advertised schema canonical.
+        if (kind == "input") kind = "text";
         if (!new[] { "select", "text", "integer", "decimal", "image", "color" }.Contains(kind)) throw new ArgumentException("Unsupported question kind.");
-        var itemKind = input["itemKind"] == null ? "option" : RequiredText(input, "itemKind", 24);
+        var itemKind = input["itemKind"] == null || kind == "text" && (string?)input["itemKind"] == "text"
+            ? "option" : RequiredText(input, "itemKind", 24);
         if (!Kinds.Contains(itemKind)) throw new ArgumentException("Unsupported item kind.");
         if (input["multiple"] is { Type: not JTokenType.Boolean }) throw new ArgumentException("multiple must be boolean.");
-        var unit = input["unit"] == null ? "" : RequiredText(input, "unit", 32);
+        var unit = input["unit"] == null || input["unit"]?.Type == JTokenType.String && (string?)input["unit"] == ""
+            ? "" : RequiredText(input, "unit", 32);
         decimal? Bound(string key) => input[key] == null ? null : input[key]!.Type is JTokenType.Integer or JTokenType.Float &&
             decimal.TryParse(input[key]!.ToString(Formatting.None), NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : throw new ArgumentException("Invalid numeric bound.");
         var minimum = Bound("minimum"); var maximum = Bound("maximum");
@@ -259,6 +268,9 @@ internal sealed class QuestionSources
                             "topsolid_list_sketches2d" or "topsolid_list_sketches3d" => "sketch",
                             "topsolid_list_document_summaries" or "topsolid_list_documents" or "topsolid_list_loaded_documents" => "document",
                             "topsolid_list_pdm_children" when row is JObject child &&
+                                string.Equals((string?)child["kind"], "folder", StringComparison.OrdinalIgnoreCase)
+                                => "folder",
+                            "topsolid_list_pdm_children" when row is JObject child &&
                                 string.Equals((string?)child["kind"], "document", StringComparison.OrdinalIgnoreCase)
                                 => "document",
                             "topsolid_list_projects" => "project",
@@ -275,10 +287,10 @@ internal sealed class QuestionSources
                         var toolText = rowKind == "operation" ? CamDisplay.ToolText(row) : null;
                         if (rowKind == "operation" && string.IsNullOrWhiteSpace(toolText) && (bool?)row["hasTool"] == true)
                             toolText = StudioStrings.Get("Question.ToolUnavailable");
-                        var detail = Details(row, label, rowKind == "operation");
+                        var detail = rowKind == "camParameter" && row is JObject parameterRow ? CamOperationDetails.Value(parameterRow) : Details(row, label, rowKind == "operation");
                         var icon = receipt.Tool == "topsolid_list_pdm_children" && (string?)row["kind"] == "folder" ? "folder" :
                             rowKind == "tool" ? TopSolidIcons.ToolFunctionKey(row) : rowKind == "operation" ? TopSolidIcons.OperationKey(row) : rowKind == "camParameter" ? TopSolidIcons.CamCategoryKey(row) :
-                            rowKind is "document" or "option" ? TopSolidIcons.DocumentKey(row) : null;
+                            rowKind == "folder" ? "folder" : rowKind is "document" or "option" ? TopSolidIcons.DocumentKey(row) : null;
                         choices.Add(new(key, label, detail, rowKind, label + " " + detail + " " + toolText, icon, toolText,
                             string.IsNullOrWhiteSpace(toolText) ? null : TopSolidIcons.ToolFunctionKey(row),
                             rowKind == "operation" ? OperationToolGroups.Identity(row) : null));
@@ -300,7 +312,7 @@ internal sealed class QuestionSources
             else throw new ArgumentException("Object selections require sources; general options may use choices.");
                 if (choices.Count == 0 && !browse) throw new ArgumentException("No selectable items. Read valid named objects before asking.");
         }
-        else if (input["sources"] != null || input["choices"] != null || (bool?)input["multiple"] == true)
+        else if (HasSelectionItems(input["sources"]) || HasSelectionItems(input["choices"]) || (bool?)input["multiple"] == true)
             throw new ArgumentException("Selection fields are only valid for select questions.");
         return new UserQuestion(presenter.Present(title), kind, itemKind, (bool?)input["multiple"] == true,
             presenter.Present(unit), minimum, maximum, choices.AsReadOnly(), values);
@@ -358,6 +370,8 @@ internal sealed class QuestionSources
     private static string RequiredText(JObject obj, string key, int maximum) => obj[key]?.Type == JTokenType.String &&
         (string)obj[key]! is { } text && !string.IsNullOrWhiteSpace(text) && text.Length <= maximum ? text : throw new ArgumentException("Invalid " + key + ".");
 
+    private static bool HasSelectionItems(JToken? value) => value != null && (value is not JArray array || array.Count > 0);
+
     private static JToken Pointer(JToken root, string path)
     {
         if (path.Length == 0) return root;
@@ -371,7 +385,7 @@ internal sealed class QuestionSources
         return root;
     }
 
-    internal static readonly string[] Kinds = ["option", "project", "library", "document", "parameter", "operation", "machine", "camParameter", "element", "edge", "point", "curve", "surface", "shape", "part", "tool", "sketch"];
+    internal static readonly string[] Kinds = ["option", "project", "library", "folder", "document", "parameter", "operation", "machine", "camParameter", "element", "edge", "point", "curve", "surface", "shape", "part", "tool", "sketch"];
     internal static readonly McpToolDefinition Definition = new()
     {
         Name = ToolName, Description = "Ask the user one necessary question in an icon-card dialog. Selection is not authorization to modify CAD. For real objects use sources from successful tool calls in this turn: toolCallId is the receipt's studioSourceId. JSON pointer paths address the unwrapped result (e.g. /items). All selection values are preserved exactly. Text choices are only for general options, never invented object identities.",
@@ -379,8 +393,8 @@ internal sealed class QuestionSources
         InputSchema = JObject.Parse("""
         {"type":"object","properties":{
           "question":{"type":"string","maxLength":240},
-          "kind":{"type":"string","enum":["select","text","integer","decimal","image","color"]},
-          "itemKind":{"type":"string","enum":["option","project","library","document","parameter","operation","machine","camParameter","element","edge","point","curve","surface","shape","part","tool","sketch"]},
+          "kind":{"type":"string","description":"Use text for a free-form answer; select requires choices or receipt-backed sources.","enum":["select","text","integer","decimal","image","color"]},
+          "itemKind":{"type":"string","description":"Only for select questions.","enum":["option","project","library","folder","document","parameter","operation","machine","camParameter","element","edge","point","curve","surface","shape","part","tool","sketch"]},
           "sources":{"type":"array","minItems":1,"maxItems":24,"items":{"type":"object","properties":{"toolCallId":{"type":"string"},"path":{"type":"string","description":"JSON pointer to rows, an individual object, or enum choices in the unwrapped result."},"itemKind":{"type":"string","description":"Optional per-source kind for mixed project/library/document choices."},"editableOnly":{"type":"boolean","description":"Only include rows with verified editSupported=true and readOnly=false."}},"required":["toolCallId","path"],"additionalProperties":false}},
           "choices":{"type":"array","minItems":1,"maxItems":32,"items":{"type":"string"}},
           "multiple":{"type":"boolean"},"unit":{"type":"string","maxLength":32},
@@ -393,6 +407,7 @@ internal sealed class QuestionSources
         "For genuinely missing user data or an ambiguous target, CALL studio_ask_user instead of asking in chat. Use the user's language. Do not ask for known data or ask again for change approval. For an object selection, use receipt-backed sources; never answer an explicit select/choose/pick/dialog request with raw prose or an ID. " +
         "Read candidate objects first. Set sources.toolCallId to studioSourceId from the successful receipt in THIS turn; path is a JSON pointer into its unwrapped data, e.g. /items. Never prefix it with /structuredContent, and never append /operation to an array. Use /items for complete operation cards or /items/0 for one card. Fetch all pages or narrow the list before asking; the dialog searches only supplied items. Never claim a dialog was shown after a tool error; correct the arguments and retry. " +
         "Each source can specify itemKind for a combined project/library/document picker. Read names and distinguishing parent/location/geometry context for duplicate or unnamed items. Use itemKind=camParameter and sources.editableOnly=true to choose editable operation parameters, sources at allowedValues for native enum choices. Honor each requested selection before asking its value. Omit choices when using sources; an empty optional choices array is tolerated but is not a general-choice payload. " +
+        "For a free-form answer set kind=text, not input; omit itemKind, sources, choices, unit and numeric bounds. For select, supply either nonempty receipt-backed sources or nonempty general choices. Omit optional fields that do not apply instead of filling them with empty arrays or strings. " +
         "Use integer/decimal with explicit input unit and only verified limits; returned numbers remain in that unit, so convert per the action schema. Image questions attach an explicitly chosen image as reference data. " +
         "Selection answers contain original rows and scope arguments, not approval; revalidate the target through normal prepare/confirmation before changes. Ask one question per model round and never issue a dependent action in the same batch. Cancellation ends the workflow. ";
 

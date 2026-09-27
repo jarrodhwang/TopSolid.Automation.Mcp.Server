@@ -48,11 +48,14 @@ public partial class QuestionWindow : Window
     private UserQuestion question;
     private readonly HashSet<string> selected = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource lifetime = new();
-    private bool filtering, synchronizingColor, loadingImage, closed;
+    private bool filtering, synchronizingColor, loadingImage, loadingPage, closed;
     private ChatAttachment? attachment;
-    private readonly GraphicPreviewPane? graphic;
+    private GraphicPreviewPane? graphic;
+    private Task? previewSelectionLoad;
     private readonly IMcpClient? detailClient;
+    private TaskCompletionSource<QuestionAnswer?>? flowAnswer;
     private string? inspectionKey;
+    private readonly bool flowDialog;
     private bool IsCam => question.Kind == "select" && question.Choices.Count > 0 && question.Choices.All(c => c.Kind == "operation");
     internal Func<JObject, CancellationToken, Task<bool>>? ConfirmDetailChange { get; set; }
     internal Action<ChatTrace> DetailTrace { get; set; } = _ => { };
@@ -61,10 +64,12 @@ public partial class QuestionWindow : Window
     public QuestionWindow(UserQuestion question, IGraphicPreviewClient? previewClient = null)
     {
         this.question = question;
+        flowDialog = question.DialogFlowKey != null;
         InitializeComponent(); StudioStrings.InitializeResources(this);
         detailClient = previewClient as IMcpClient;
         if (question.Choices.Any(c => !string.IsNullOrWhiteSpace(c.ToolText))) Width = 900;
-        if (previewClient != null && question.Kind == "select" && question.Choices.Any(c => question.PreviewTargetFor(c.Key) != null))
+        if (previewClient != null && question.Kind == "select" &&
+            (question.DialogFlowKey != null || question.Choices.Any(c => question.PreviewTargetFor(c.Key) != null)))
         {
             graphic = new GraphicPreviewPane(previewClient, question.DocumentPreview);
             BodyHost.Content = null;
@@ -73,6 +78,8 @@ public partial class QuestionWindow : Window
         if (question.Kind is not ("select" or "image")) { MinHeight = 380; Height = question.Kind == "color" ? 520 : 440; EditorScroll.Visibility = Visibility.Visible; }
         Title = StudioStrings.Get("Question.Title"); Icon = TopSolidIcons.Get("question"); TopSolidTheme.ApplyWindow(this);
         CancelQuestion.Tag = TopSolidIcons.Get("cancel"); ContinueQuestion.Tag = TopSolidIcons.Get("approve"); BrowseImage.Tag = TopSolidIcons.Get("image");
+        NavigationPreviousIcon.Source = TopSolidIcons.Get("navigation-back");
+        NavigationNextIcon.Source = TopSolidIcons.Get("navigation-forward");
         if (question.Kind == "select" && question.LoadMoreAsync != null)
         {
             LoadMore.Visibility = Visibility.Visible;
@@ -90,33 +97,45 @@ public partial class QuestionWindow : Window
             inspectionKey = e.AddedItems.OfType<Card>().LastOrDefault()?.Choice.Key ??
                 (inspectionKey != null && selected.Contains(inspectionKey) ? inspectionKey : question.Choices.LastOrDefault(c => selected.Contains(c.Key))?.Key);
             UpdateCount(); Validate();
-            graphic?.SetTarget(question.PreviewTargetFor(inspectionKey) ?? question.DocumentPreview);
+            previewSelectionLoad = graphic?.SetTargetAsync(question.PreviewTargetFor(inspectionKey) ?? question.DocumentPreview);
         };
         ChoiceList.GotKeyboardFocus += (_, e) =>
         {
             if (filtering || !IsCam || e.OriginalSource is not DependencyObject source ||
                 ItemsControl.ContainerFromElement(ChoiceList, source) is not ListBoxItem { Content: Card card } || !selected.Contains(card.Choice.Key)) return;
-            inspectionKey = card.Choice.Key; UpdateCount(); graphic?.SetTarget(question.PreviewTargetFor(inspectionKey));
+            inspectionKey = card.Choice.Key; UpdateCount(); previewSelectionLoad = graphic?.SetTargetAsync(question.PreviewTargetFor(inspectionKey));
         };
-        SearchBox.TextChanged += (_, _) => Filter();
+        SearchBox.TextChanged += async (_, _) =>
+        {
+            if (flowDialog && !string.IsNullOrWhiteSpace(SearchBox.Text) && question.HasMore)
+                await LoadAllPages();
+            else Filter();
+        };
+        ChoiceList.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler(async (_, e) =>
+        {
+            if (!flowDialog || !question.HasMore || e.ExtentHeight <= 0) return;
+            if (e.VerticalOffset + e.ViewportHeight >= e.ExtentHeight - 48) await LoadNextPage();
+        }));
         GroupByToolIcon.Source = TopSolidIcons.Get("operation-group-tool");
         GroupByTool.Checked += (_, _) => Filter();
         GroupByTool.Unchecked += (_, _) => Filter();
-        ClearSelection.Click += (_, _) => { selected.Clear(); inspectionKey = null; Filter(); graphic?.SetTarget(question.DocumentPreview); };
+        ClearSelection.Click += (_, _) => { selected.Clear(); inspectionKey = null; Filter(); previewSelectionLoad = graphic?.SetTargetAsync(question.DocumentPreview); };
         ValueBox.TextChanged += (_, _) => Validate();
         HexBox.TextChanged += (_, _) => ColorFromHex();
         foreach (var box in new[] { RedBox, GreenBox, BlueBox }) box.TextChanged += (_, _) => ColorFromRgb();
         BrowseImage.Click += async (_, _) => await PickImage();
-        ContinueQuestion.Click += (_, _) => { if (Validate(showError: true)) { Answer = BuildAnswer(); DialogResult = true; } };
-        CancelQuestion.Click += (_, _) => Close();
-        PreviousStep.Click += (_, _) => { Answer = UserQuestion.Back(); DialogResult = true; };
+        ContinueQuestion.Click += ContinueQuestion_Click;
+        CancelQuestion.Click += (_, _) => { flowAnswer?.TrySetResult(null); Close(); };
+        PreviousStep.Click += PreviousStep_Click;
+        NavigationPrevious.Click += PreviousStep_Click;
+        NavigationNext.Click += async (_, _) => await LoadNextPage();
         Closed += (_, _) => { closed = true; lifetime.Cancel(); graphic?.Dispose(); lifetime.Dispose(); };
         if (question.Kind == "select")
         {
             if (question.InitialInspectionKey is { } initial && question.Choices.Any(c => c.Key == initial && c.Kind == "operation"))
             { selected.Add(initial); inspectionKey = initial; }
             Filter();
-            if (inspectionKey != null) graphic?.SetTarget(question.PreviewTargetFor(inspectionKey));
+            if (inspectionKey != null) previewSelectionLoad = graphic?.SetTargetAsync(question.PreviewTargetFor(inspectionKey));
         }
         else if (question.Kind == "color")
         {
@@ -142,6 +161,68 @@ public partial class QuestionWindow : Window
         }
         Loaded += (_, _) => { if (question.Kind == "select") SearchBox.Focus(); else if (question.Kind == "color") HexBox.Focus(); else if (question.Kind == "image") BrowseImage.Focus(); else ValueBox.Focus(); };
         Validate();
+    }
+
+    private async void ContinueQuestion_Click(object? sender, RoutedEventArgs e)
+    {
+        if (!Validate(showError: true)) return;
+        if (graphic != null)
+        {
+            ContinueQuestion.IsEnabled = false;
+            try
+            {
+                // Keep the dialog alive until the latest selected target has
+                // reached a terminal preview state. A newer selection replaces
+                // the task, so never submit an older target after a fast click.
+                while (!closed)
+                {
+                    var pending = previewSelectionLoad;
+                    if (pending == null || pending.IsCompleted) break;
+                    await pending;
+                    if (ReferenceEquals(pending, previewSelectionLoad)) break;
+                }
+            }
+            catch (OperationCanceledException) when (closed) { return; }
+            finally { if (!closed) Validate(); }
+            if (closed || !Validate(showError: true)) return;
+        }
+        Answer = BuildAnswer();
+        if (flowDialog)
+        {
+            flowAnswer?.TrySetResult(Answer);
+            return;
+        }
+        DialogResult = true;
+    }
+
+    private void PreviousStep_Click(object? sender, RoutedEventArgs e)
+    {
+        if (flowDialog) flowAnswer?.TrySetResult(UserQuestion.Back());
+        else { Answer = UserQuestion.Back(); DialogResult = true; }
+    }
+
+    internal Task<QuestionAnswer?> WaitForFlowAnswerAsync(CancellationToken token)
+    {
+        if (closed) return Task.FromResult<QuestionAnswer?>(null);
+        flowAnswer = new TaskCompletionSource<QuestionAnswer?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        token.Register(() => Dispatcher.BeginInvoke(new Action(() => { flowAnswer?.TrySetResult(null); if (IsVisible) Close(); })));
+        return flowAnswer.Task;
+    }
+
+    internal void ReplaceFlowQuestion(UserQuestion next)
+    {
+        if (closed) return;
+        question = next;
+        Answer = null;
+        selected.Clear();
+        inspectionKey = null;
+        previewSelectionLoad = null;
+        SearchBox.Clear();
+        SearchPanel.Visibility = ChoiceList.Visibility = next.Kind == "select" ? Visibility.Visible : Visibility.Collapsed;
+        ChoiceList.SelectionMode = next.Multiple && IsCam ? SelectionMode.Extended : next.Multiple ? SelectionMode.Multiple : SelectionMode.Single;
+        UpdateHeader();
+        Filter();
+        previewSelectionLoad = graphic?.SetTargetAsync(next.DocumentPreview);
     }
 
     private void Filter()
@@ -189,7 +270,7 @@ public partial class QuestionWindow : Window
         var dialog = new CamOperationDetailWindow(choice.Label, choice.ToolText, choice.IconKey ?? "operation", operation, detailClient,
             ConfirmDetailChange, DetailTrace, (before, after) => question.RebaseDocument(before, after)) { Owner = this };
         dialog.ShowDialog();
-        graphic?.SetTarget(question.PreviewTargetFor(choice.Key) ?? question.DocumentPreview);
+        previewSelectionLoad = graphic?.SetTargetAsync(question.PreviewTargetFor(choice.Key) ?? question.DocumentPreview);
     }
     private QuestionAnswer BuildAnswer() => question.Answer(question.Kind == "color" ? HexBox.Text : ValueBox.Text, selected, attachment);
     private bool Validate(bool showError = false)
@@ -214,19 +295,31 @@ public partial class QuestionWindow : Window
 
     private async Task LoadNextPage()
     {
-        if (question.LoadMoreAsync == null) return;
+        if (question.LoadMoreAsync == null || loadingPage) return;
+        loadingPage = true;
         LoadMore.IsEnabled = false; ValidationMessage.Text = "";
         try
         {
             var next = await question.LoadMoreAsync(lifetime.Token);
             if (closed) return;
             question = next; UpdateHeader(); Filter();
-            graphic?.SetTarget(question.PreviewTargetFor(inspectionKey) ?? question.DocumentPreview);
+            previewSelectionLoad = graphic?.SetTargetAsync(question.PreviewTargetFor(inspectionKey) ?? question.DocumentPreview);
         }
         catch (OperationCanceledException) when (closed) { }
         catch (Exception error) when (error is IOException or InvalidOperationException or ArgumentException or Newtonsoft.Json.JsonException)
         { if (!closed) ValidationMessage.Text = StudioStrings.Get("List.Incomplete"); }
-        finally { if (!closed) LoadMore.IsEnabled = true; }
+        finally { loadingPage = false; if (!closed) LoadMore.IsEnabled = true; }
+    }
+
+    private async Task LoadAllPages()
+    {
+        while (!closed && question.HasMore && question.LoadMoreAsync != null)
+        {
+            var before = question.Choices.Count;
+            await LoadNextPage();
+            if (question.Choices.Count == before) break;
+        }
+        if (!closed) Filter();
     }
 
     private void ColorFromHex()
@@ -286,14 +379,20 @@ public partial class QuestionWindow : Window
 
     private void UpdateHeader()
     {
-        PreviousStep.Visibility = question.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
-        LoadMore.Visibility = question.LoadMoreAsync != null ? Visibility.Visible : Visibility.Collapsed;
+        var flowNavigation = flowDialog && question.Kind == "select";
+        NavigationPrevious.Visibility = flowNavigation ? Visibility.Visible : Visibility.Collapsed;
+        NavigationPrevious.IsEnabled = question.CanGoBack;
+        NavigationNext.Visibility = flowNavigation ? Visibility.Visible : Visibility.Collapsed;
+        NavigationNext.IsEnabled = question.LoadMoreAsync != null;
+        PreviousStep.Visibility = !flowNavigation && question.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
+        LoadMore.Visibility = !flowNavigation && question.LoadMoreAsync != null ? Visibility.Visible : Visibility.Collapsed;
         QuestionTitle.Text = IsCam ? StudioStrings.Get("Cam.Operations") : question.Title;
         var documentChoices = question.Kind == "select" && question.Choices.Count > 0 &&
-            question.Choices.All(c => c.Kind == "document" || c.IconKey == "document" || c.IconKey?.StartsWith("document-", StringComparison.Ordinal) == true);
+            question.Choices.All(c => c.Kind is "folder" or "document" || c.IconKey == "document" || c.IconKey?.StartsWith("document-", StringComparison.Ordinal) == true);
         var operationChoices = question.Kind == "select" && question.Choices.Count > 0 && question.Choices.All(c => c.Kind == "operation");
         GroupByTool.Visibility = operationChoices ? Visibility.Visible : Visibility.Collapsed;
-        QuestionIcon.Source = TopSolidIcons.Get(operationChoices ? "operation" : documentChoices ? "document" : IconKey(question.Kind == "select" ? question.ItemKind : question.Kind));
+        var folderChoices = documentChoices && question.Choices.All(c => c.Kind == "folder");
+        QuestionIcon.Source = TopSolidIcons.Get(operationChoices ? "operation" : folderChoices ? "folder" : documentChoices ? "document" : IconKey(question.Kind == "select" ? question.ItemKind : question.Kind));
         QuestionHint.Text = StudioStrings.Get(question.Kind == "select" ? question.Multiple ? "Question.MultipleHint" : "Question.SelectHint" : "Question.InputHint");
         Title = question.IsBrowse ? StudioStrings.Get("List.Title") : StudioStrings.Get("Question.Title");
         if (question.IsBrowse)
@@ -302,7 +401,7 @@ public partial class QuestionWindow : Window
             CancelQuestion.Content = StudioStrings.Get("List.Close");
             ContinueQuestion.Visibility = Visibility.Collapsed;
             ClearSelection.Visibility = IsCam ? Visibility.Visible : Visibility.Collapsed;
-            LoadMore.Visibility = question.LoadMoreAsync != null ? Visibility.Visible : Visibility.Collapsed;
+            LoadMore.Visibility = question.LoadMoreAsync != null && !flowNavigation ? Visibility.Visible : Visibility.Collapsed;
         }
         else
         {

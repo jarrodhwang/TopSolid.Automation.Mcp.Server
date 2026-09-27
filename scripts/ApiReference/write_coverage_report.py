@@ -1,74 +1,118 @@
-"""Verify every declared binding source and document actual registered tools by category."""
-import json, os
+"""Generate the public tool catalog from MCP discovery, entirely offline.
+
+Never rewrite authored category READMEs or copy the proprietary reference corpus.
+Refresh docs/api/mcp-tools.json with Test-Protocol.ps1 before running this script.
+"""
+import argparse
+from collections import defaultdict
+import json
 from pathlib import Path
-from urllib.parse import unquote
-from cache_reference import ROOT, fetch
+import re
+from urllib.parse import quote
 
-manifest=json.loads((ROOT/'docs/api/mcp-tools.json').read_text(encoding='utf-8-sig'))
-index=json.loads((ROOT/'docs/api/reference-index.json').read_text(encoding='utf-8'))
-local_index=json.loads((ROOT/'TopSolid.Automation.Mcp.Server.AddIn/TopSolid.Automation/reference-index.json').read_text(encoding='utf-8'))
-paths={entry['href'] for entry in index['entries']}
-official_base=index['source'].rstrip('/')+'/'
-encoded_official_base=official_base.replace("'", '%27')
-local_paths={}
-for entry in local_index['entries']:
-    for field in ('article', 'markdown'):
-        relative=entry.get(field)
-        if relative:
-            local_paths['TopSolid.Automation/'+relative.replace('\\', '/').lstrip('/')] = entry['href']
+ROOT = Path(__file__).resolve().parents[2]
+BASE = "https://help.topsolid.com/7.20/en/TopSolid'Automation/"
+LOCAL_ROOT = "TopSolid.Automation/"
+DEFAULT_INDEX = ROOT / "TopSolid.Automation.Mcp.Server.AddIn/TopSolid.Automation/reference-index.json"
 
-def declared_path(reference):
-    normalized=reference.replace('\\', '/')
-    for base in (official_base, encoded_official_base):
-        if normalized.lower().startswith(base.lower()):
-            return unquote(normalized[len(base):]).lstrip('/')
-    if normalized in local_paths:
-        return local_paths[normalized]
-    embedded='TopSolid.Automation/embedded/'
-    if normalized.lower().startswith(embedded.lower()):
-        return unquote(normalized[len(embedded):]).lstrip('/')
-    raise ValueError('Unrecognized API reference: '+reference)
 
-groups={}
-sources={}
-for tool in manifest:
-    groups.setdefault(tool['_meta']['topsolid/category'],[]).append(tool)
-    for reference in tool['_meta']['topsolid/api']:
-        path=declared_path(reference)
-        if path not in paths: raise ValueError('Not in official reference: '+path)
-        sources[path]=fetch(path)
+def read_json(path):
+    return json.loads(path.read_text(encoding="utf-8-sig"))
 
-lines=['# API coverage and implemented MCP tools','',
-       f"Indexed **{len(index['entries']):,} symbols** across **{len(paths):,} official reference pages**. Exposed **{len(manifest)} tools** in **{len(groups)} categories**: {sum(t['annotations']['readOnlyHint'] for t in manifest)} inspection/reference tools and {sum(not t['annotations']['readOnlyHint'] for t in manifest)} confirmed action tools.",'',
-       'The reference cache covers the published 7.20 xref index. Runtime tool declarations use bundle-relative local files; the hyperlinks below point to the publisher source for provenance. This does not mean that every API has a wrapper or has been exercised in TopSolid. Bindings use explicit compiled calls to public Automation interfaces. There is no generic API invocation tool.','',
-       '## Evidence levels','',
-       '- **Reference:** the complete xref and linked API pages were cached; selected contracts were reviewed in detail. Each tool lists its source pages below.',
-       '- **Assemblies:** seven installed Automation assemblies, version 7.20.400.107, were reflected including exported types, fields, constructors, properties and methods. Production references the six TopSolid application Automation modules plus the SX dependency. Standalone PDM Explorer is indexed separately.',
-       '- **Tests:** schema/confirmation/transactions/geometry conversions use offline tests. Runtime evidence and the limits of that evidence are in [VALIDATION.md](../../VALIDATION.md).',
-       '- **Changes:** PDM creation, document actions, native sketch geometry/profiles, extrusion/revolution/loft/drilling, typed parameters and smart definitions, assembly inclusion and selected CAM updates are implemented. Every change requires approval. See VALIDATION.md for the exact operations actually exercised.','',
-       '## CAD/CAM module boundaries','',
-       'The public CAM SDK provides shared documents, machines, operations, parameters, tools, programs, NC files, postprocessor and simulation services. The requested technology folders (`Cam2D`, `Cam3D`, `Cam4D`, `Cam3Plus2D`, `Cam5D`, `MillTurnCam`, `RobotCam`) remain explicit extension locations. No separate vendor interface or strategy-creation capability is invented for those names.',
-       '', 'Wire reference pages are included, but no installed Wire Automation assembly was found. The Wire adapter is not implemented. PDM project/library listings obtain creation dates from verified backing-document creation-date parameters through the kernel API. Missing or ambiguous dates are explicit; no PDM Explorer service or modification-date substitution is used.', '',
-       '## Registered tools','', '| Category | Inspection/reference | Confirmed changes |','|---|---:|---:|']
-for category,tools in sorted(groups.items()):
-    writes=sum(not t['annotations']['readOnlyHint'] for t in tools)
-    lines.append(f'| {category} | {len(tools)-writes} | {writes} |')
-for category,tools in sorted(groups.items()):
-    lines += ['', '### '+category, '']
+
+def reference_paths(index):
+    if not index:
+        return {}
+    if index.get("source", "").rstrip("/").replace("%27", "'") != BASE.rstrip("/"):
+        raise ValueError("Expected the 7.20 Automation API index, not ADS or another reference family.")
+    return {LOCAL_ROOT + entry[field].replace("\\", "/"): entry["href"]
+            for entry in index["entries"] for field in ("markdown", "article") if entry.get(field)}
+
+
+def source_path(reference, paths):
+    reference = reference.replace("\\", "/")
+    if reference in paths:
+        path = paths[reference]
+    elif reference.startswith(LOCAL_ROOT + "embedded/"):
+        path = reference[len(LOCAL_ROOT + "embedded/"):]
+    else:
+        raise ValueError("Unresolved local Automation reference; supply its matching --index: " + reference)
+    if not re.fullmatch(r"api/(kernel|cad|drafting|cam|pdmexplorer|electrode|wire|cae)/TopSolid\.[A-Za-z0-9_.-]+\.html", path) or ".." in path:
+        raise ValueError("Invalid Automation API source path: " + path)
+    return path
+
+
+def cell(value):
+    return str(value).replace("|", "\\|").replace("\r", " ").replace("\n", " ")
+
+
+def render(tools, index=None):
+    if not isinstance(tools, list) or not tools:
+        raise ValueError("Expected a non-empty tools/list array.")
+    groups = defaultdict(list)
+    paths = reference_paths(index)
+    names = set()
     for tool in tools:
-        mode='confirmation required' if not tool['annotations']['readOnlyHint'] else 'inspection/reference'
-        lines += [f"- `{tool['name']}` ({mode}): {tool['description']}"]
-        if tool['_meta']['topsolid/api']:
-            links=', '.join('['+declared_path(reference).rsplit('/',1)[1].replace('.html','')+']('+official_base+declared_path(reference)+')' for reference in tool['_meta']['topsolid/api'])
-            lines += ['  - API: '+links]
-    folder=ROOT/'TopSolid.Automation.Mcp.Server.AddIn/Tools'/category
-    folder.mkdir(parents=True,exist_ok=True)
-    coverage_link=os.path.relpath(ROOT/'docs/api/COVERAGE.md',folder).replace('\\','/')
-    (folder/'README.md').write_text('# '+category+'\n\nRegistered tools:\n\n'+'\n'.join('- `'+t['name']+'`'+(' — requires explicit confirmation.' if not t['annotations']['readOnlyHint'] else ' — inspection/reference.') for t in tools)+'\n\nSee [API coverage]('+coverage_link+') and the root validation report for source contracts and runtime limits.\n',encoding='utf-8')
-for name in ['Cam2D','Cam3D','Cam4D','Cam3Plus2D','Cam5D','MillTurnCam','RobotCam']:
-    folder=ROOT/'TopSolid.Automation.Mcp.Server.AddIn/Tools/Cam'/name
-    (folder/'README.md').write_text('# '+name+'\n\nTechnology extension area. Existing CAM data is inspected through the sibling Operation, Machine, PartSetup, CuttingConditions, Tooling, NC, Postprocessor and Simulation tools. The public SDK uses shared CAM interfaces; this folder does not imply a separate vendor interface.\n\nNo strategy creation or machine execution tool is registered here. Adding one requires a documented operation contract, typed parameters and explicit confirmation/transaction handling appropriate to its actual effect.\n',encoding='utf-8')
-(ROOT/'docs/api/COVERAGE.md').write_text('\n'.join(lines)+'\n',encoding='utf-8')
-report={'tools':len(manifest),'categories':len(groups),'declaredBindingPages':len(sources),'allDeclaredSourcePagesFound':True,'referenceSymbols':len(index['entries']),'referencePages':len(paths)}
-(ROOT/'docs/api/binding-verification.json').write_text(json.dumps(report,indent=2),encoding='utf-8')
-print(json.dumps(report))
+        name = tool["name"]
+        if not re.fullmatch(r"topsolid_[a-z0-9_]+", name) or name in names:
+            raise ValueError("Invalid or duplicate tool name: " + name)
+        names.add(name)
+        meta = tool["_meta"]
+        read_only = tool["annotations"]["readOnlyHint"]
+        if type(read_only) is not bool or meta["topsolid/requiresConfirmation"] != (not read_only):
+            raise ValueError("Inconsistent confirmation metadata: " + name)
+        if meta.get("topsolid/offline") and not read_only:
+            raise ValueError("Offline tool must be read-only: " + name)
+        for ref in meta["topsolid/api"]:
+            source_path(ref, paths)
+        if meta.get("topsolid/domain") not in (None, "cad", "cam", "shared"):
+            raise ValueError("Unknown Automation context domain: " + tool["name"])
+        groups[meta["topsolid/category"]].append(tool)
+
+    writes = sum(not t["annotations"]["readOnlyHint"] for t in tools)
+    lines = ["# Automation MCP tool catalog", "", "<!-- Generated by scripts/ApiReference/write_coverage_report.py; do not edit. -->", "",
+             f"{len(tools)} registered tools in {len(groups)} categories: {len(tools) - writes} inspection/reference tools and {writes} confirmed actions.", "",
+             "Generated from the built server's `tools/list` receipt. This inventories implemented adapters; it does not prove a host connection, module license, native operation success or machine safety. The source links are Automation API provenance. Runtime lookup uses bundled local files and never downloads these pages.", "",
+             "Read [the working model](WORKING-MODEL.md) for identities, transactions, stages and workflow order, and [validation](REVIEW-20260925.md) for this review's evidence. Return to the [documentation index](../README.md).", "",
+             "Offline means the tool needs no TopSolid connection. A read-only tool without that flag can still require a live host. Host floors are declared compatibility metadata, not a claim that every member was tested on every version.", "",
+             "For a bounded inventory, call `topsolid_get_capabilities` with query/category/domain/readOnly/offline and offset/limit. CAD/CAM queries include shared tools by default. Domain metadata prioritizes discovery; it does not restrict execution or grant permission.", "",
+             "## Categories", "", "| Category | Context domain | Inspection/reference | Confirmed actions | Offline |", "|---|---|---:|---:|---:|"]
+    for category, entries in sorted(groups.items()):
+        actions = sum(not t["annotations"]["readOnlyHint"] for t in entries)
+        slug = category.lower().replace("/", "")
+        domains = ", ".join(sorted({t["_meta"].get("topsolid/domain") or "unspecified" for t in entries}))
+        lines.append(f"| [{cell(category)}](#{slug}) | {domains} | {len(entries)-actions} | {actions} | {sum(bool(t['_meta'].get('topsolid/offline')) for t in entries)} |")
+    for category, entries in sorted(groups.items()):
+        lines += ["", "## " + category, ""]
+        for tool in sorted(entries, key=lambda t: t["name"]):
+            meta = tool["_meta"]
+            effect = "inspection/reference" if tool["annotations"]["readOnlyHint"] else "confirmed action"
+            availability = "offline" if meta.get("topsolid/offline") else "host floor " + meta["topsolid/minimumVersion"]
+            lines += [f"- `{tool['name']}` — {effect}; {availability}. {cell(tool['description'])}"]
+            sources = sorted({source_path(ref, paths) for ref in meta["topsolid/api"]})
+            if sources:
+                links = [f"[{path.rsplit('/', 1)[1][:-5]}]({quote(BASE + path, safe=':/.,()')})" for path in sources]
+                lines.append("  - Automation source: " + ", ".join(links))
+    return "\n".join(lines) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, default=ROOT / "docs/api/mcp-tools.json")
+    parser.add_argument("--index", type=Path, default=DEFAULT_INDEX)
+    parser.add_argument("--output", type=Path, default=ROOT / "docs/automation/TOOL-CATALOG.md")
+    parser.add_argument("--check", action="store_true", help="Fail on stale output without changing any file.")
+    args = parser.parse_args()
+    tools = read_json(args.manifest)
+    text = render(tools, read_json(args.index) if args.index.exists() else None)
+    if args.check:
+        if not args.output.exists() or args.output.read_text(encoding="utf-8") != text:
+            parser.exit(1, "Tool catalog is stale; regenerate it from current MCP discovery.\n")
+    else:
+        args.output.parent.mkdir(parents=True, exist_ok=True)
+        args.output.write_text(text, encoding="utf-8", newline="\n")
+    print(json.dumps({"tools": len(tools), "catalog": str(args.output), "checked": args.check, "networkAccess": False, "authoredReadmesModified": False}))
+
+
+if __name__ == "__main__":
+    main()

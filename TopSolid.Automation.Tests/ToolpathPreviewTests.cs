@@ -15,7 +15,7 @@ internal static class ToolpathPreviewTests
         mcp.OnCall = _ => Task.FromResult(new McpToolResult { StructuredContent = new JObject
         { ["items"] = new JArray(row.DeepClone()), ["offset"] = 0, ["total"] = 1, ["hasMore"] = false } });
         using var model = new FakeAiProvider(); var shown = new List<JObject>();
-        var session = new ChatSession(model, mcp)
+        var session = new ChatSession(new WorkflowAiProvider(model, PreviewWorkflowTools.Toolpath), mcp)
         { ShowGraphicPreviewAsync = (target, _) => { shown.Add(target); return Task.CompletedTask; } };
         var answer = await session.SendAsync("현재 CAM 문서의 2번 작업 툴패스를 보여줘", CancellationToken.None);
         Check.True(answer.Contains("preview", StringComparison.OrdinalIgnoreCase) && shown.Count == 1 && model.CompletionCount == 0,
@@ -24,7 +24,7 @@ internal static class ToolpathPreviewTests
 
         mcp.Calls.Clear(); shown.Clear();
         var selected = 0;
-        session = new ChatSession(new FakeAiProvider(), mcp)
+        session = new ChatSession(new WorkflowAiProvider(new FakeAiProvider(), PreviewWorkflowTools.Toolpath), mcp)
         {
             AskUserAsync = (question, _) =>
             {

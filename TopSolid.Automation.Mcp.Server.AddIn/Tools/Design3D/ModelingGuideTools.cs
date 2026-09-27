@@ -8,7 +8,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
         public static void Register(Action<ToolDefinition> register) => register(new ToolDefinition("topsolid_get_modeling_guide",
             "Read local verified sketch/model/color/parameter workflows and explicit API limits. No TopSolid or network call. Consult before claiming a modeling capability is absent or substituting a different feature type.",
             new JObject { ["topic"] = Schema.Choice("One compact workflow; default features.", "features", "cylinder", "sketch2d", "sketch3d", "color", "parametric", "limitations") },
-            p => Get((string)p["topic"] ?? "features"), "Design3D", api: ApiRefs.Kernel("IShapes", "IElements", "ISketches2D", "ISketches3D", "SmartReal")));
+            p => Get((string)p["topic"] ?? "features"), "Design3D", api: ApiRefs.Kernel("IShapes", "IElements", "ISketches2D", "ISketches3D", "SmartReal"), offline: true));
         internal static JObject Get(string topic)
         {
             var row = new JObject { ["topic"] = topic, ["basis"] = "TopSolid 7.20 Automation reference and matched installed SDK; registration is not live geometry verification." };

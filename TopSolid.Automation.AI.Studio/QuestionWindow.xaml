@@ -94,11 +94,21 @@
     <Grid>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
         <Border Style="{StaticResource DialogToolbar}">
-            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition Width="34"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <Image x:Name="QuestionIcon" Width="24" Height="24" HorizontalAlignment="Left"/>
                 <StackPanel Grid.Column="1"><TextBlock x:Name="QuestionTitle" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <TextBlock x:Name="QuestionHint" Margin="0,3,0,0" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap"/>
                     <TextBlock x:Name="QuestionContext" Margin="0,4,0,0" FontSize="11" Foreground="{DynamicResource AccentBrush}" TextWrapping="Wrap" Visibility="Collapsed"/></StackPanel>
+                <StackPanel Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="12,0,0,0">
+                    <Button x:Name="NavigationPrevious" Width="42" Height="36" Padding="5" Margin="0,0,6,0" Visibility="Collapsed"
+                            Style="{StaticResource NativeToolButton}" ToolTip="{DynamicResource Ui.Selection.Back}" AutomationProperties.Name="{DynamicResource Ui.Selection.Back}">
+                        <Image x:Name="NavigationPreviousIcon" Width="24" Height="24"/>
+                    </Button>
+                    <Button x:Name="NavigationNext" Width="42" Height="36" Padding="5" Visibility="Collapsed"
+                            Style="{StaticResource NativeToolButton}" ToolTip="{DynamicResource Ui.Selection.Next}" AutomationProperties.Name="{DynamicResource Ui.Selection.Next}">
+                        <Image x:Name="NavigationNextIcon" Width="24" Height="24"/>
+                    </Button>
+                </StackPanel>
             </Grid>
         </Border>
         <ContentControl x:Name="BodyHost" Grid.Row="1" Margin="16" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch">

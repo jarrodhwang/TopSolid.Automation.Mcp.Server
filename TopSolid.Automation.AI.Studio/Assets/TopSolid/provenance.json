@@ -1042,48 +1042,6 @@
     "Sha256": "0D26E5B7058604AD981275C47031A26B7EF5B3077EB2B730E58A6838F68600BC"
   },
   {
-    "Key": "document-part",
-    "Source": "Cad\\Design\\DB\\Documents\\PartDocument.png",
-    "Sha256": "4C848F21060376E647CB5AD045B3BC6CF7CE0C1C41E24BEB9048809F3C90F20B",
-    "DocumentExtension": ".TopPrt",
-    "DocumentType": "TopSolid.Cad.Design.DB.Documents.PartDocument"
-  },
-  {
-    "Key": "document-assembly",
-    "Source": "Cad\\Design\\DB\\Documents\\AssemblyDocument.png",
-    "Sha256": "DD13CC562FFC6470C0CC7D8D9E7509779E0F8FE1B2B00F822227747CF3E2CB9D",
-    "DocumentExtension": ".TopAsm",
-    "DocumentType": "TopSolid.Cad.Design.DB.Documents.AssemblyDocument"
-  },
-  {
-    "Key": "document-drafting",
-    "Source": "Cad\\Drafting\\DB\\Documents\\DraftingDocument.png",
-    "Sha256": "7DB0C82C2B4D50DF9391BFDD282D12EAC196BFB3318DDE326341AB993DB98FD4",
-    "DocumentExtension": ".TopDft",
-    "DocumentType": "TopSolid.Cad.Drafting.DB.Documents.DraftingDocument"
-  },
-  {
-    "Key": "document-millturn",
-    "Source": "Cam\\NC\\MillTurn\\DB\\Documents\\MillTurnDocument.png",
-    "Sha256": "0CFAB45D22DF71AB1BA5A5035214749386AE3968DFF2E3F842388BD6139F337C",
-    "DocumentExtension": ".TopMillTurn",
-    "DocumentType": "TopSolid.Cam.NC.MillTurn.DB.Documents.MillTurnDocument"
-  },
-  {
-    "Key": "document-2d",
-    "Source": "Cad\\Kernel\\DB.D2.Modeling\\Documents\\ModelingDocument.png",
-    "Sha256": "036F59233CD0B434A08A5128266CDDEC7C58862027CD214D885F687E6C60982A",
-    "DocumentExtension": ".Top2D",
-    "DocumentType": "TopSolid.Cad.Kernel.DB.D2.Modeling.Documents.ModelingDocument"
-  },
-  {
-    "Key": "document-drawing",
-    "Source": "Cad\\Kernel\\DB.D2.Modeling\\Documents\\DrawingDocument.png",
-    "Sha256": "FFC315188AB33D28FCEAEB0B419DDE838F72A4D9ECFC3598F5D7BDFC0395C691",
-    "DocumentExtension": ".TopDrw",
-    "DocumentType": "TopSolid.Cad.Kernel.DB.D2.Modeling.Documents.DrawingDocument"
-  },
-  {
     "Key": "cam-tool-blade",
     "Source": "Cam\\NC\\Kernel\\Common\\Resources\\Tools\\Blades\\Blade.png",
     "Sha256": "232706F159C4E609C54E74E7D2708E6F1ADECDA63D041755D114752C154D7C49",
@@ -1540,5 +1498,801 @@
     "Key": "view-machine",
     "Source": "Cam\\NC\\Kernel\\UI.Machines\\Commands\\NCMachineDisplayCommand.png",
     "Sha256": "CA9B673076074CE84E6EE24C1285E5FC3F55A45F5E75D27770A4DEBDBA899322"
+  },
+  {
+    "Key": "document-top3d",
+    "Source": "Cad\\Kernel\\DB.D3.Modeling\\Documents\\ModelingDocument.png",
+    "Sha256": "EAD62B64D76B467319F47F65C95A66231A80709D486EC8CA9292B3F00AC8C3B7",
+    "DocumentExtension": ".Top3D",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.D3.Modeling.Documents.ModelingDocument;TopSolid.Kernel.DB.D3.Modeling.Documents.ModelingDocument"
+  },
+  {
+    "Key": "document-toprpd",
+    "Source": "Cad\\Kernel\\DB\\Reports\\Documents\\ReportDefinitionDocument.png",
+    "Sha256": "EDB7FE67996291E3F1E1175AAC491A783E13E45C7B79AB66F8B72B61D237F826",
+    "DocumentExtension": ".TopRpd",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.Reports.Documents.ReportDefinitionDocument;TopSolid.Kernel.DB.Reports.Documents.ReportDefinitionDocument"
+  },
+  {
+    "Key": "document-top3dfct",
+    "Source": "Cad\\Kernel\\DB.D3.Modeling\\Documents\\FunctionDocument.png",
+    "Sha256": "66FEA76510BCD77FF6E46906E221094C22ED5C2A82004F003764D3B57ADD5E06",
+    "DocumentExtension": ".Top3DFct",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.D3.Modeling.Documents.FunctionDocument;TopSolid.Kernel.DB.D3.Modeling.Documents.FunctionDocument"
+  },
+  {
+    "Key": "document-topwiretec",
+    "Source": "Cam\\NC\\Wire\\DB.Technologies\\Documents\\WireTechnologyDocument.png",
+    "Sha256": "78B7D4F65C7B16F31DAF6475559F42ED8022FE50B1D05A1A284BC698A160ACF2",
+    "DocumentExtension": ".TopWireTec",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Wire.DB.Technologies.Documents.WireTechnologyDocument"
+  },
+  {
+    "Key": "document-toppiprls",
+    "Source": "Cad\\Design\\DB\\Piping\\Documents\\PipingRulesDocument.png",
+    "Sha256": "3B0BED005BC14CB8F095ED843D89C27BE84E1C43B38D5D1F9F8AD4DC7FF2BF46",
+    "DocumentExtension": ".TopPipRls",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Piping.Documents.PipingRulesDocument"
+  },
+  {
+    "Key": "document-topprj",
+    "Source": "Cad\\Kernel\\DB\\Projects\\ProjectDocument.png",
+    "Sha256": "EDB7FE67996291E3F1E1175AAC491A783E13E45C7B79AB66F8B72B61D237F826",
+    "DocumentExtension": ".TopPrj",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.Projects.ProjectDocument;TopSolid.Kernel.DB.Projects.ProjectDocument"
+  },
+  {
+    "Key": "document-topmaccomp",
+    "Source": "Cam\\NC\\Kernel\\DB.Machines\\Documents\\NCMachineComponentDocument.png",
+    "Sha256": "50CBFAD8019F836D8DBA7C59A76E3D62553EAF31ECFB7B4D31621C105E52B883",
+    "DocumentExtension": ".TopMacComp",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.Machines.Documents.NCMachineComponentDocument"
+  },
+  {
+    "Key": "document-topfamdrv",
+    "Source": "Cad\\Kernel\\DB\\Families\\Documents\\DrivingFamilyDocument.png",
+    "Sha256": "B63725E3690690DC3ED4D4D524BB444DF33E814687760CCA379AC9C53B41DF27",
+    "DocumentExtension": ".TopFamDrv",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.Families.Documents.DrivingFamilyDocument;TopSolid.Kernel.DB.Families.Documents.DrivingFamilyDocument"
+  },
+  {
+    "Key": "document-topncopconfig",
+    "Source": "Cam\\NC\\Kernel\\DB\\OperationConfigurations\\OperationConfigurationDocument.png",
+    "Sha256": "B28768CAC02D5B29A7E8FB2781C3C3531EAC6021A5CEB3D4E0BB5E2D6565CC1F",
+    "DocumentExtension": ".TopNCOpConfig",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.OperationConfigurations.OperationConfigurationDocument"
+  },
+  {
+    "Key": "document-topprtpcs",
+    "Source": "Cad\\Design\\DB\\Processes\\Documents\\PartProcessDocument.png",
+    "Sha256": "055425F720D77B5CF5DD53EC80449B2586CF4308706506F103D841ADB214B215",
+    "DocumentExtension": ".TopPrtPcs",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Processes.Documents.PartProcessDocument"
+  },
+  {
+    "Key": "document-toppla",
+    "Source": "Cad\\Design\\DB.Shapes\\MultilayerPlates\\Documents\\MultilayerPlateDocument.png",
+    "Sha256": "01DF15B23609B32299603E10628AD256AB721BF8F27291667A5D552A1FB9DEA6",
+    "DocumentExtension": ".TopPla",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Shapes.MultilayerPlates.Documents.MultilayerPlateDocument"
+  },
+  {
+    "Key": "document-topcadmouldres",
+    "Source": "Tooling\\Mold\\UI\\ExportToCadmould\\ExportToCadmouldCommand.png",
+    "Sha256": "46CD26C2DDC4C10105F61F405FC35E9CB2CDD0C17052BA5134064D99CAA942D3",
+    "DocumentExtension": ".TopCadmouldRes;.TopCadmouldDat",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-topstd",
+    "Source": "Cad\\Design\\DB.Studio\\Documents\\StudioDocument.png",
+    "Sha256": "902850A799ED465BD0340163FE961412BD92D883DFF22B9C8A1B1C49DBB0881C",
+    "DocumentExtension": ".TopStd",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Studio.Documents.StudioDocument"
+  },
+  {
+    "Key": "document-toppreset",
+    "Source": "Cam\\NC\\Kernel\\UI\\Resources\\Preset.png",
+    "Sha256": "9FC5E11F5CF1FDBD55B3B3FFE63EDA8DC8FEE3986D12C22C6CA7D998D1EB4DC4",
+    "DocumentExtension": ".TopPreset",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-topclh",
+    "Source": "Cad\\Design\\DB.Drillings\\Standards\\Documents\\ClearanceHoleStandardDocument.png",
+    "Sha256": "0E118C7B4D58E3E7549BB051CB11DF77493596BE8607E76B08224A54202D6DC6",
+    "DocumentExtension": ".TopClh",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Drillings.Standards.Documents.ClearanceHoleStandardDocument"
+  },
+  {
+    "Key": "document-topfeattoolnb",
+    "Source": "Cad\\Design\\DB\\Features\\ToolNumbering\\Documents\\FeaturesToolNumberingDocument.png",
+    "Sha256": "2DAE1C615A3AB9A97FF8362E25AFFF506ACC108CF8C67D07705C431DB1A5193E",
+    "DocumentExtension": ".TopFeatToolNb",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Features.ToolNumbering.Documents.FeaturesToolNumberingDocument"
+  },
+  {
+    "Key": "document-topcylrls",
+    "Source": "Cad\\Design\\DB\\Analysis\\MarginsRules\\CylinderMarginsRules\\Documents\\CylinderMarginsRulesDocument.png",
+    "Sha256": "3650290E478B219C19E65D0A770CE72F2B83CEA5E4674FE54856FF95775759C0",
+    "DocumentExtension": ".TopCylRls",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Analysis.MarginsRules.CylinderMarginsRules.Documents.CylinderMarginsRulesDocument"
+  },
+  {
+    "Key": "document-topuserparams",
+    "Source": "Cam\\NC\\Kernel\\DB\\Documents\\UserParametersDocument.png",
+    "Sha256": "190732D8DF2389322DC00DAB67D8A1DD85E471F676002ACA8C81A1EA0DF0840B",
+    "DocumentExtension": ".TopUserParams",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.Documents.UserParametersDocument"
+  },
+  {
+    "Key": "document-topdic",
+    "Source": "Cad\\Kernel\\TX\\Pdm\\Globalization\\PdmDictionaryDocument.png",
+    "Sha256": "D9FDAC3BC4A992DC257CA973F2771AA3735034CBB5C2CA3DF8A83A005865F0B3",
+    "DocumentExtension": ".TopDic",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.TX.Pdm.Globalization.PdmDictionaryDocument;TopSolid.Kernel.TX.Pdm.Globalization.PdmDictionaryDocument"
+  },
+  {
+    "Key": "document-topmac",
+    "Source": "Cam\\NC\\Kernel\\DB.Machines\\Documents\\NCMachineDocument.png",
+    "Sha256": "8D33A1515DB4C9DB42C25A0DC9A53FCBF4E99DF011AAED5CF3A6A368F7347846",
+    "DocumentExtension": ".TopMac",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.Machines.Documents.NCMachineDocument"
+  },
+  {
+    "Key": "document-topnest",
+    "Source": "Cad\\Design\\DB.Nesting\\Documents\\NestingDocument.png",
+    "Sha256": "B3C6FD8DDBCD9E2E91B6A6A26F8FC1AB488C1E477EEC43B8EE517567575A98C4",
+    "DocumentExtension": ".TopNest",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Nesting.Documents.NestingDocument"
+  },
+  {
+    "Key": "document-topwizrls",
+    "Source": "Cad\\Design\\DB\\Wizards\\Rules\\Documents\\WizardRulesDocument.png",
+    "Sha256": "9B45ABEDBCDCD7642664F253F506C96571AF0D5F39FCAB926950E4310D20ADDD",
+    "DocumentExtension": ".TopWizRls",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Wizards.Rules.Documents.WizardRulesDocument"
+  },
+  {
+    "Key": "document-topmulmat",
+    "Source": "Cad\\Design\\DB\\MultilayerMaterials\\Documents\\MultilayerMaterialDocument.png",
+    "Sha256": "01DF15B23609B32299603E10628AD256AB721BF8F27291667A5D552A1FB9DEA6",
+    "DocumentExtension": ".TopMulMat",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.MultilayerMaterials.Documents.MultilayerMaterialDocument"
+  },
+  {
+    "Key": "document-topwksbkg",
+    "Source": "Cad\\Design\\DB\\Workspaces\\Documents\\WorkspaceBackgroundDocument.png",
+    "Sha256": "629A81927E180406E403B4F37A5FA36556E3C960942D708D5282E4A8260493A4",
+    "DocumentExtension": ".TopWkSBkg",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Workspaces.Documents.WorkspaceBackgroundDocument"
+  },
+  {
+    "Key": "document-2d",
+    "Source": "Cad\\Kernel\\DB.D2.Modeling\\Documents\\ModelingDocument.png",
+    "Sha256": "036F59233CD0B434A08A5128266CDDEC7C58862027CD214D885F687E6C60982A",
+    "DocumentExtension": ".Top2D",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.D2.Modeling.Documents.ModelingDocument;TopSolid.Kernel.DB.D2.Modeling.Documents.ModelingDocument"
+  },
+  {
+    "Key": "document-topdftbdl",
+    "Source": "Cad\\Drafting\\DB\\Bundle\\Documents\\DraftingBundleDocument.png",
+    "Sha256": "86FF5B9D054B82BF2FF40DD356FEE63AAE11E01A7630E4C4F07881CFCCC26EA2",
+    "DocumentExtension": ".TopDftBdl",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Drafting.DB.Bundle.Documents.DraftingBundleDocument"
+  },
+  {
+    "Key": "document-topbom",
+    "Source": "Cad\\Design\\DB\\Bom\\Documents\\BomDocument.png",
+    "Sha256": "51E3E0EF9B1209D62E081993130546EE7E9333960B4DBB02F298F2A4795A104B",
+    "DocumentExtension": ".TopBom",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Bom.Documents.BomDocument"
+  },
+  {
+    "Key": "document-topctopo",
+    "Source": "Cam\\NC\\Kernel\\DB.Methods\\Documents\\CylinderTopologyAssociationsDocument.png",
+    "Sha256": "0DD91DB3F42C67CD9ECB7B417C2ED36C36705D42D74DC04DE9844C13E11B8220",
+    "DocumentExtension": ".TopCTopo",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.Methods.Documents.CylinderTopologyAssociationsDocument"
+  },
+  {
+    "Key": "document-topprtfct",
+    "Source": "Cad\\Design\\DB\\Documents\\PartFunctionDocument.png",
+    "Sha256": "7209BCF4C04A7FBF76A327BE69F0822A57698CB90B62E41F12B007621C279AE1",
+    "DocumentExtension": ".TopPrtFct",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Documents.PartFunctionDocument"
+  },
+  {
+    "Key": "document-topwmwork",
+    "Source": "Cad\\WorkManager\\DB\\Works\\WMWorkDocuments\\WMWorkDocument.png",
+    "Sha256": "02E68F718F5D5C9B73AAC2387CAB32FF4D4AC45A357DB10124616A261DFB1627",
+    "DocumentExtension": ".TopWMWork",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.WorkManager.DB.Works.WMWorkDocuments.WMWorkDocument"
+  },
+  {
+    "Key": "document-topncdummy",
+    "Source": "Cam\\NC\\Kernel\\DB\\Documents\\NCDocument.png",
+    "Sha256": "7332621F52B033059654B314C8A3DA9E3727380D49D106E0D7C7B7D823440F94",
+    "DocumentExtension": ".TopNCDummy",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-topasmfct",
+    "Source": "Cad\\Design\\DB\\Documents\\AssemblyFunctionDocument.png",
+    "Sha256": "42FE3713884B87C7F688ABBF24D8C7FBACF31507303EB20378BD17195E233033",
+    "DocumentExtension": ".TopAsmFct",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Documents.AssemblyFunctionDocument"
+  },
+  {
+    "Key": "document-topmassoc",
+    "Source": "Cam\\NC\\Kernel\\DB.Methods\\Documents\\ProcessMethodAssociationsDocument.png",
+    "Sha256": "0DD91DB3F42C67CD9ECB7B417C2ED36C36705D42D74DC04DE9844C13E11B8220",
+    "DocumentExtension": ".TopMAssoc",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.Methods.Documents.ProcessMethodAssociationsDocument"
+  },
+  {
+    "Key": "document-drawing",
+    "Source": "Cad\\Kernel\\DB.D2.Modeling\\Documents\\DrawingDocument.png",
+    "Sha256": "FFC315188AB33D28FCEAEB0B419DDE838F72A4D9ECFC3598F5D7BDFC0395C691",
+    "DocumentExtension": ".TopDrw",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.D2.Modeling.Documents.DrawingDocument;TopSolid.Kernel.DB.D2.Modeling.Documents.DrawingDocument"
+  },
+  {
+    "Key": "document-topdft3d",
+    "Source": "Cad\\Drafting\\DB\\Modeling\\Documents\\DraftingModelingDocument.png",
+    "Sha256": "EAD62B64D76B467319F47F65C95A66231A80709D486EC8CA9292B3F00AC8C3B7",
+    "DocumentExtension": ".TopDft3D",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Drafting.DB.Modeling.Documents.DraftingModelingDocument"
+  },
+  {
+    "Key": "document-topstrip",
+    "Source": "Tooling\\Strip\\DB\\Documents\\StripDocument.png",
+    "Sha256": "FBBBFB248792E68F69563093AEAF4D1AA66E14D376365C3FF016537FEF98B378",
+    "DocumentExtension": ".TopStrip",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Tooling.Strip.DB.Documents.StripDocument;TopSolid.Cad.Strip.DB.Documents.StripDocument"
+  },
+  {
+    "Key": "document-millturn-method",
+    "Source": "Cam\\NC\\MillTurn\\DB.Methods\\Documents\\MillTurnMethodDocument.png",
+    "Sha256": "F5B4A86B03655ED8F662107AD928A99A1003246AA4CA82BE7B4230181B3D3D63",
+    "DocumentExtension": ".TopMillTurnMethod",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.MillTurn.DB.Methods.Documents.MillTurnMethodDocument"
+  },
+  {
+    "Key": "document-topfam",
+    "Source": "Cad\\Kernel\\DB\\Families\\Documents\\FamilyDocument.png",
+    "Sha256": "54981607F401985C814B586B09389907E8C2BD327F75FBDC2E0D451B47C872F1",
+    "DocumentExtension": ".TopFam",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.Families.Documents.FamilyDocument;TopSolid.Kernel.DB.Families.Documents.FamilyDocument"
+  },
+  {
+    "Key": "document-topmachlink",
+    "Source": "Cam\\NC\\MillTurn\\DB\\LinkMovements\\MachineLinkMovementsRulesDocument.png",
+    "Sha256": "9638DFD3F295C49528F8C3EA9EF5DE2A9F13CE75ED609830B173BD2FF714D93C",
+    "DocumentExtension": ".TopMachLink",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.MillTurn.DB.LinkMovements.MachineLinkMovementsRulesDocument"
+  },
+  {
+    "Key": "document-topmet",
+    "Source": "Cad\\Kernel\\DB\\Methods\\Documents\\MethodDocument.png",
+    "Sha256": "112CFC0935738AF38C810B3003543536B2DB8B9C5113FF3CB78029CC22A4C896",
+    "DocumentExtension": ".TopMet",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.Methods.Documents.MethodDocument;TopSolid.Kernel.DB.Methods.Documents.MethodDocument"
+  },
+  {
+    "Key": "document-topwork",
+    "Source": "Cad\\WorkManager\\DB\\Works\\Documents\\WorkDocument.png",
+    "Sha256": "6BCC977656EC56D0234E81EFA58485C475A1A9B41C9D2024DE831FD362FA1E34",
+    "DocumentExtension": ".TopWork",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.WorkManager.DB.Works.Documents.WorkDocument"
+  },
+  {
+    "Key": "document-millturn",
+    "Source": "Cam\\NC\\MillTurn\\DB\\Documents\\MillTurnDocument.png",
+    "Sha256": "0CFAB45D22DF71AB1BA5A5035214749386AE3968DFF2E3F842388BD6139F337C",
+    "DocumentExtension": ".TopMillTurn",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.MillTurn.DB.Documents.MillTurnDocument"
+  },
+  {
+    "Key": "document-topprogress",
+    "Source": "Tooling\\Progress\\DB\\Documents\\ProgressDocument.png",
+    "Sha256": "502C88C6DEEB501CB54DCE42049B2B2A8743A9A30E83DBABB7128778D36240D1",
+    "DocumentExtension": ".TopProgress",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Tooling.Progress.DB.Documents.ProgressDocument;TopSolid.Cad.Progress.DB.Documents.ProgressDocument"
+  },
+  {
+    "Key": "document-topenu",
+    "Source": "Cad\\Kernel\\DB\\Enumerations\\Documents\\EnumerationDocument.png",
+    "Sha256": "E9AACF192B470002FF0DB5E8B13A7972A0F060CFBA8A5AE5F46941595917E1BD",
+    "DocumentExtension": ".TopEnu",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.Enumerations.Documents.EnumerationDocument;TopSolid.Kernel.DB.Enumerations.Documents.EnumerationDocument"
+  },
+  {
+    "Key": "document-topsplit",
+    "Source": "Tooling\\Split\\DB\\Documents\\SplitBlocksDocument.png",
+    "Sha256": "2C991CCF46CC7102333F0CE95B2E2C980AD35DDD1FBDAE44ECDE8792ACDCD118",
+    "DocumentExtension": ".TopSplit",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Tooling.Split.DB.Documents.SplitBlocksDocument;TopSolid.Cad.Split.DB.Documents.SplitBlocksDocument"
+  },
+  {
+    "Key": "document-topncf",
+    "Source": "Cam\\NC\\Kernel\\DB.PostProcessors\\NCFiles\\NCFilesDocument.png",
+    "Sha256": "64E99CA4E9256E1FEF222EC73EEB32B936F6B2336F4939401A55CC749BAB152B",
+    "DocumentExtension": ".TopNcf",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.PostProcessors.NCFiles.NCFilesDocument"
+  },
+  {
+    "Key": "document-part-setting",
+    "Source": "Cam\\NC\\Kernel\\DB.PartSetting\\Documents\\PartSettingDocument.png",
+    "Sha256": "EE158D12A3DC4692004FC6E27DA5B0707F79ACB64961D8C93061341BC69799AA",
+    "DocumentExtension": ".TopPrtSet;.TopNewPrtSet",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.PartSetting.Documents.PartSettingDocument"
+  },
+  {
+    "Key": "document-part",
+    "Source": "Cad\\Design\\DB\\Documents\\PartDocument.png",
+    "Sha256": "4C848F21060376E647CB5AD045B3BC6CF7CE0C1C41E24BEB9048809F3C90F20B",
+    "DocumentExtension": ".TopPrt",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Documents.PartDocument"
+  },
+  {
+    "Key": "document-topfct",
+    "Source": "Cad\\Kernel\\DB\\Functions\\Documents\\FunctionDocument.png",
+    "Sha256": "66FEA76510BCD77FF6E46906E221094C22ED5C2A82004F003764D3B57ADD5E06",
+    "DocumentExtension": ".TopFct",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.Functions.Documents.FunctionDocument;TopSolid.Kernel.DB.Functions.Documents.FunctionDocument"
+  },
+  {
+    "Key": "document-topmatequ",
+    "Source": "Cad\\Design\\DB\\Materials\\MaterialEquivalences\\Documents\\MaterialEquivalencesDocument.png",
+    "Sha256": "69D33C82D489D91CCF9AB8BA13937777AD1A27E575AC53701D00A016A3372C08",
+    "DocumentExtension": ".TopMatEqu",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Materials.MaterialEquivalences.Documents.MaterialEquivalencesDocument"
+  },
+  {
+    "Key": "document-toptex",
+    "Source": "Cad\\Kernel\\DB\\Textures\\Documents\\TextureDocument.png",
+    "Sha256": "4063255C11B8A4F1B585AA0385C483B23427997F7DE8376E597B12CFA5768B35",
+    "DocumentExtension": ".TopTex",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.Textures.Documents.TextureDocument;TopSolid.Kernel.DB.Textures.Documents.TextureDocument"
+  },
+  {
+    "Key": "document-topwksman",
+    "Source": "Cad\\Design\\DB\\Workspaces\\Documents\\WorkspacesManagerDocument.png",
+    "Sha256": "629A81927E180406E403B4F37A5FA36556E3C960942D708D5282E4A8260493A4",
+    "DocumentExtension": ".TopWkSMan",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Workspaces.Documents.WorkspacesManagerDocument"
+  },
+  {
+    "Key": "document-toppeck",
+    "Source": "Cam\\NC\\Kernel\\DB\\Documents\\PeckingDocument.png",
+    "Sha256": "31BF7C17BA66EA721518FDFF8C26F8D36B11BD544F70750221022D83B58941F2",
+    "DocumentExtension": ".TopPeck",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.Documents.PeckingDocument"
+  },
+  {
+    "Key": "document-topubdpars",
+    "Source": "Cad\\Design\\DB.SheetMetal\\Unfolding\\UnfoldingRules\\Documents\\UnfoldingRulesDocument.png",
+    "Sha256": "45D8704B3AC94AF621E57EDE8E6DD671D8F77722BDFE60BD8EEDA77A6CC8D4B0",
+    "DocumentExtension": ".TopUbdPars",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.SheetMetal.Unfolding.UnfoldingRules.Documents.UnfoldingRulesDocument"
+  },
+  {
+    "Key": "document-topexpld",
+    "Source": "Cad\\Design\\DB.Explosions\\Documents\\ExplodedDocument.png",
+    "Sha256": "09028E41550D0A4323699E3AD75DCEF7AD1ABA5A13F92D5F0622A6584729F215",
+    "DocumentExtension": ".TopExpld",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Explosions.Documents.ExplodedDocument"
+  },
+  {
+    "Key": "document-topwiremethod",
+    "Source": "Cam\\NC\\Wire\\DB\\Methods\\Documents\\WireMethodDocument.png",
+    "Sha256": "F5B4A86B03655ED8F662107AD928A99A1003246AA4CA82BE7B4230181B3D3D63",
+    "DocumentExtension": ".TopWireMethod",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Wire.DB.Methods.Documents.WireMethodDocument"
+  },
+  {
+    "Key": "document-topwmtask",
+    "Source": "Cad\\WorkManager\\DB\\Tasks\\WMTaskDocuments\\WMTaskDocument.png",
+    "Sha256": "02E68F718F5D5C9B73AAC2387CAB32FF4D4AC45A357DB10124616A261DFB1627",
+    "DocumentExtension": ".TopWMTask",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.WorkManager.DB.Tasks.WMTaskDocuments.WMTaskDocument"
+  },
+  {
+    "Key": "document-topboxrls",
+    "Source": "Cad\\Design\\DB\\Analysis\\MarginsRules\\BoxMarginsRules\\Documents\\BoxMarginsRulesDocument.png",
+    "Sha256": "870F699DA241EC96B4510F914B0059B0463B204CC0132C2A816B97585E3B5AE8",
+    "DocumentExtension": ".TopBoxRls",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Analysis.MarginsRules.BoxMarginsRules.Documents.BoxMarginsRulesDocument"
+  },
+  {
+    "Key": "document-topset",
+    "Source": "Cam\\NC\\Kernel\\TX\\Settings\\SettingsDocument.png",
+    "Sha256": "E056C0E041301BB3376BA654B6B7B2FEDD05453300BBD14187561A5E045F43F2",
+    "DocumentExtension": ".TopSet",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.TX.Settings.SettingsDocument"
+  },
+  {
+    "Key": "document-topcla",
+    "Source": "Cad\\Kernel\\DB\\Classifications\\Documents\\ClassificationDocument.png",
+    "Sha256": "3AB65A3EE02865D6B80BF3A87EA933B05A75E3DEA88DC658C9D480B63444BF2E",
+    "DocumentExtension": ".TopCla",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.Classifications.Documents.ClassificationDocument;TopSolid.Kernel.DB.Classifications.Documents.ClassificationDocument"
+  },
+  {
+    "Key": "document-topcustomlead",
+    "Source": "Cam\\NC\\MillTurn\\DB\\Documents\\CustomLeadDocument\\CustomLeadDocument.png",
+    "Sha256": "C231867942B8C46BB64CE54A214757D987DDF57235106A2FA04E9D6D5932A64F",
+    "DocumentExtension": ".TopCustomLead",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.MillTurn.DB.Documents.CustomLeadDocument.CustomLeadDocument"
+  },
+  {
+    "Key": "document-topwpp",
+    "Source": "Cam\\NC\\Kernel\\DB\\Documents\\WordPPDocument.png",
+    "Sha256": "17D93557AF962B4CDDE24465A47AE9ED38825CA725B01A21B1953D625A4B563C",
+    "DocumentExtension": ".TopWPP",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.Documents.WordPPDocument"
+  },
+  {
+    "Key": "document-topmold",
+    "Source": "Tooling\\Mold\\DB\\Documents\\MoldDocument.png",
+    "Sha256": "B82AABD527D9D0457222E5695F5498292CB8F1B1F67B7AAA2529467CECACC332",
+    "DocumentExtension": ".TopMold",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Tooling.Mold.DB.Documents.MoldDocument;TopSolid.Cad.Mold.DB.Documents.MoldDocument"
+  },
+  {
+    "Key": "document-topunfld",
+    "Source": "Cad\\Design\\DB.SheetMetal\\Documents\\UnfoldingDocument.png",
+    "Sha256": "51C2B556CD3739768798EAB37DE11D72BDC4558F016633F77D821CEB650EF25C",
+    "DocumentExtension": ".TopUnfld",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.SheetMetal.Documents.UnfoldingDocument"
+  },
+  {
+    "Key": "document-topeld",
+    "Source": "Tooling\\Electrode\\DB\\Documents\\ElectrodesDocument.png",
+    "Sha256": "518FE8C6A9454F0CF031B3FFCF96C611A0EDBA0C2F9500E37709CC6D31F9B9B6",
+    "DocumentExtension": ".TopEld",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Tooling.Electrode.DB.Documents.ElectrodesDocument;TopSolid.Cad.Electrode.DB.Documents.ElectrodesDocument"
+  },
+  {
+    "Key": "document-drafting",
+    "Source": "Cad\\Drafting\\DB\\Documents\\DraftingDocument.png",
+    "Sha256": "7DB0C82C2B4D50DF9391BFDD282D12EAC196BFB3318DDE326341AB993DB98FD4",
+    "DocumentExtension": ".TopDft",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Drafting.DB.Documents.DraftingDocument"
+  },
+  {
+    "Key": "document-topcamconfig",
+    "Source": "Cam\\NC\\Kernel\\DB\\Configurations\\Documents\\ConfigurationDocument.png",
+    "Sha256": "8BBD52548D2EAD5ED87765E1581162CCCEF7C9182ADFDAA1186B1E19E1D82711",
+    "DocumentExtension": ".TopCamConfig",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.Configurations.Documents.ConfigurationDocument"
+  },
+  {
+    "Key": "document-toppdf",
+    "Source": "Cad\\Interop\\Acrobat\\DB\\Documents\\PdfTemplateDocument.png",
+    "Sha256": "32BED2599DFCD88C526F9506D6A9A866A6DF82974842B5570B78CC1B8DC11587",
+    "DocumentExtension": ".TopPdf",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Interop.Acrobat.DB.Documents.PdfTemplateDocument"
+  },
+  {
+    "Key": "document-topcoa",
+    "Source": "Cad\\Design\\DB\\Materials\\Documents\\CoatingDocument.png",
+    "Sha256": "0662D2E4026289CFD9B05B3C9CF5E62CB3695A9BC11546E148064A42802921AA",
+    "DocumentExtension": ".TopCoa",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Materials.Documents.CoatingDocument"
+  },
+  {
+    "Key": "document-toppcsrls",
+    "Source": "Cad\\Design\\DB\\Processes\\Rules\\Documents\\ProcessRulesDocument.png",
+    "Sha256": "74A8961960BF758F2DD86CF987264DF507A9BB75260B65675B72BE2896ACD9F5",
+    "DocumentExtension": ".TopPcsRls",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Processes.Rules.Documents.ProcessRulesDocument"
+  },
+  {
+    "Key": "document-topstccstrls",
+    "Source": "Cad\\Design\\DB.Buildings\\MultiFlightStaircase\\Documents\\StaircaseConstraintsRulesDocument.png",
+    "Sha256": "4B755B147C7FFA23E1F556B880811482F9AA143E8976B7246E8B501F7C56500C",
+    "DocumentExtension": ".TopStcCstRls",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Buildings.MultiFlightStaircase.Documents.StaircaseConstraintsRulesDocument"
+  },
+  {
+    "Key": "document-topmat",
+    "Source": "Cad\\Design\\DB\\Materials\\Documents\\MaterialDocument.png",
+    "Sha256": "55CF3A4E63D42A3659FF7FC01708E316ADE3C691482A813A0DC8EAEB778117AD",
+    "DocumentExtension": ".TopMat",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Materials.Documents.MaterialDocument"
+  },
+  {
+    "Key": "document-topwmconfig",
+    "Source": "Cad\\WorkManager\\DB\\WorkManager\\Configurations\\Documents\\WorkManagerConfigurationDocument.png",
+    "Sha256": "B297AD82BDC239FB0314F9941131D4DDA31B62D39FEAA2BD60404979A47B37DE",
+    "DocumentExtension": ".TopWMConfig",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.WorkManager.DB.WorkManager.Configurations.Documents.WorkManagerConfigurationDocument"
+  },
+  {
+    "Key": "document-topprd",
+    "Source": "Cad\\Design\\DB\\Processes\\Documents\\ProcessDefinitionDocument.png",
+    "Sha256": "ADD3FF2AF79032689ABE863989303AB630C6C65C3CFF0204C4C1E2D6CD8BE0C1",
+    "DocumentExtension": ".TopPrd",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Processes.Documents.ProcessDefinitionDocument"
+  },
+  {
+    "Key": "document-topthr",
+    "Source": "Cad\\Design\\DB.Threadings\\Standards\\Documents\\ThreadingStandardDocument.png",
+    "Sha256": "0E762229CC6A369D217A2A04B24FB44DB02BB81F21DD30918470F6FA2E38391D",
+    "DocumentExtension": ".TopThr",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Threadings.Standards.Documents.ThreadingStandardDocument"
+  },
+  {
+    "Key": "document-top3dwiz",
+    "Source": "Cad\\Design\\DB\\Wizards\\Documents\\WizardDocument.png",
+    "Sha256": "F48476EE42BD6271BA2EC5AF8811AEEE880FA48F78D24D7AF2F630F4939E3A2D",
+    "DocumentExtension": ".Top3DWiz",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Wizards.Documents.WizardDocument"
+  },
+  {
+    "Key": "document-toptol",
+    "Source": "Cad\\Kernel\\DB\\DimensionalTolerances\\Standards\\Documents\\DimensionalToleranceStandardDocument.png",
+    "Sha256": "24A4975206CCFD56F70EE1EF3932E1CCDF6F00F45C5E028C36266006718BB9E8",
+    "DocumentExtension": ".TopTol",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.DimensionalTolerances.Standards.Documents.DimensionalToleranceStandardDocument;TopSolid.Kernel.DB.DimensionalTolerances.Standards.Documents.DimensionalToleranceStandardDocument"
+  },
+  {
+    "Key": "document-topfdcfg",
+    "Source": "Cad\\Kernel\\DB\\UserProperties\\Documents\\UserPropertyDocument.png",
+    "Sha256": "3CE9F8474CEDE061FDBCBF4F6143AD1D0984BF11544D579B52EF546D962AB753",
+    "DocumentExtension": ".TopFdCfg",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-topenv",
+    "Source": "Cad\\Design\\DB\\Environments\\Documents\\EnvironmentDocument.png",
+    "Sha256": "5C098801A69AA7020A57B6D07865CF9A2EC90D3CE718A0524304CE20CEC10088",
+    "DocumentExtension": ".TopEnv",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Environments.Documents.EnvironmentDocument"
+  },
+  {
+    "Key": "document-toptoolcat",
+    "Source": "Cam\\NC\\Kernel\\UI.Tools\\Resources\\ToolCatalog.png",
+    "Sha256": "98E5BAF4853407364BE530D25A3933AC7464AF4C82C5566D7DE53158C8447651",
+    "DocumentExtension": ".TopToolCat",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-topflt",
+    "Source": "Cad\\Kernel\\DB\\PropertiesFilters\\Documents\\PropertiesFilterDocument.png",
+    "Sha256": "7E5247EF76BCE074BD9A305150D5536220949CEC2D141C676856BAED3F2EC3BA",
+    "DocumentExtension": ".TopFlt",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.PropertiesFilters.Documents.PropertiesFilterDocument;TopSolid.Kernel.DB.PropertiesFilters.Documents.PropertiesFilterDocument"
+  },
+  {
+    "Key": "document-topmacprocess",
+    "Source": "Cad\\Kernel\\DB\\MachiningProcesses\\Documents\\MachiningProcessesDocument.png",
+    "Sha256": "9A52C63D5B48B815D9CA2C3296C09F362F2C7ADE66654EF9672BC80FFF94464E",
+    "DocumentExtension": ".TopMacProcess",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.MachiningProcesses.Documents.MachiningProcessesDocument;TopSolid.Kernel.DB.MachiningProcesses.Documents.MachiningProcessesDocument"
+  },
+  {
+    "Key": "document-topwmsupport",
+    "Source": "Cad\\WorkManager\\DB\\Supports\\WMSupportDocuments\\WMSupportDocument.png",
+    "Sha256": "02E68F718F5D5C9B73AAC2387CAB32FF4D4AC45A357DB10124616A261DFB1627",
+    "DocumentExtension": ".TopWMSupport",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.WorkManager.DB.Supports.WMSupportDocuments.WMSupportDocument"
+  },
+  {
+    "Key": "document-topfeatpostpro",
+    "Source": "Cad\\Design\\DB\\Features\\PostProcessing\\Documents\\FeaturesPostProcessingDocument.png",
+    "Sha256": "2DAE1C615A3AB9A97FF8362E25AFFF506ACC108CF8C67D07705C431DB1A5193E",
+    "DocumentExtension": ".TopFeatPostPro",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Features.PostProcessing.Documents.FeaturesPostProcessingDocument"
+  },
+  {
+    "Key": "document-topwire",
+    "Source": "Cam\\NC\\Wire\\DB\\Documents\\WireDocument.png",
+    "Sha256": "C508C6D2DB413D03AC633EA0B2519C994DD97753EA4B9EDB335A79ECDD3BE86C",
+    "DocumentExtension": ".TopWire",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Wire.DB.Documents.WireDocument"
+  },
+  {
+    "Key": "document-topcaeres",
+    "Source": "Cad\\Kernel\\DB.D3.Modeling\\Documents\\ModelingDocument.png",
+    "Sha256": "EAD62B64D76B467319F47F65C95A66231A80709D486EC8CA9292B3F00AC8C3B7",
+    "DocumentExtension": ".TopCAERes;.TopCAEDat",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-toppartpositrules",
+    "Source": "Cad\\Design\\DB\\Machining\\PartPositioning\\Documents\\PartPositioningDocument.png",
+    "Sha256": "98D360D1D15A064C7B8C52A7B53ADB43E0F2BEDE0829EE4C40051F0E978E866B",
+    "DocumentExtension": ".TopPartPositRules",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Machining.PartPositioning.Documents.PartPositioningDocument"
+  },
+  {
+    "Key": "document-topfin",
+    "Source": "Cad\\Design\\DB\\Materials\\Documents\\FinishingDocument.png",
+    "Sha256": "936806A594A6BCACB5D6926986E6685B99723B82EBBDA3C8D2E14E2EFA8719AE",
+    "DocumentExtension": ".TopFin",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Materials.Documents.FinishingDocument"
+  },
+  {
+    "Key": "document-toplnk",
+    "Source": "Cam\\NC\\Kernel\\DB\\LinkMovements\\LinkMovementsDocument.png",
+    "Sha256": "17D93557AF962B4CDDE24465A47AE9ED38825CA725B01A21B1953D625A4B563C",
+    "DocumentExtension": ".TopLnk",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.LinkMovements.LinkMovementsDocument"
+  },
+  {
+    "Key": "document-topnclog",
+    "Source": "Cam\\NC\\Kernel\\DB\\Documents\\Logs\\AutomaticMachiningLogDocument.png",
+    "Sha256": "0AE0B42AB63C77FCFF143C4466361E9BC248A5389BCB455B4DE5A6E8886DAA02",
+    "DocumentExtension": ".TopNcLog",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.Documents.Logs.AutomaticMachiningLogDocument"
+  },
+  {
+    "Key": "document-topspf",
+    "Source": "Cad\\Design\\DB.Drillings\\Standards\\Documents\\ScrewSpotFacingStandardDocument.png",
+    "Sha256": "A1E1CF2F05277BEE7BDF3FA565EF0BF6C3B97E875DC1DD93EE4CA1B31D7B0EFC",
+    "DocumentExtension": ".TopSpf",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Drillings.Standards.Documents.ScrewSpotFacingStandardDocument"
+  },
+  {
+    "Key": "document-topcut",
+    "Source": "Cam\\NC\\Kernel\\DB.CuttingConditions\\Documents\\CuttingConditionsDocument.png",
+    "Sha256": "42F4FBD8680C8032A9BB9869386F4924D665D975E7A20E9AD6C53B68EF6054A7",
+    "DocumentExtension": ".TopCut",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.CuttingConditions.Documents.CuttingConditionsDocument"
+  },
+  {
+    "Key": "document-top2dfct",
+    "Source": "Cad\\Kernel\\DB.D2.Modeling\\Documents\\FunctionDocument.png",
+    "Sha256": "66FEA76510BCD77FF6E46906E221094C22ED5C2A82004F003764D3B57ADD5E06",
+    "DocumentExtension": ".Top2DFct",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Kernel.DB.D2.Modeling.Documents.FunctionDocument;TopSolid.Kernel.DB.D2.Modeling.Documents.FunctionDocument"
+  },
+  {
+    "Key": "document-assembly",
+    "Source": "Cad\\Design\\DB\\Documents\\AssemblyDocument.png",
+    "Sha256": "DD13CC562FFC6470C0CC7D8D9E7509779E0F8FE1B2B00F822227747CF3E2CB9D",
+    "DocumentExtension": ".TopAsm",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cad.Design.DB.Documents.AssemblyDocument"
+  },
+  {
+    "Key": "document-topccool",
+    "Source": "Cam\\NC\\Kernel\\DB.CuttingConditions\\Documents\\CustomCoolantDocument.png",
+    "Sha256": "5A6E3D4773BA6D3993DF47821308BC6182044045A74E5A89E99F1B1B26BD1EF1",
+    "DocumentExtension": ".TopCCool",
+    "IconMatch": "document",
+    "DocumentType": "TopSolid.Cam.NC.Kernel.DB.CuttingConditions.Documents.CustomCoolantDocument"
+  },
+  {
+    "Key": "document-bin",
+    "Source": "Cad\\Interop\\Standard\\UI\\Controls\\Explorer.File.png",
+    "Sha256": "870C8B438934E1135D65219C4443D52A2872EDF55056336EAC4A79220DA89A84",
+    "DocumentExtension": ".bin;.topfud",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-igs",
+    "Source": "Cad\\Kernel\\DB.D3.Modeling\\Documents\\ModelingDocument.png",
+    "Sha256": "EAD62B64D76B467319F47F65C95A66231A80709D486EC8CA9292B3F00AC8C3B7",
+    "DocumentExtension": ".igs;.stp",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-pdf",
+    "Source": "Cad\\Pdm\\UI\\Items\\GeneratePdfCommand.png",
+    "Sha256": "32A12DCE6DF662E4F582E31D2F39C4BE67542F380F60754FE3B92F20816F8B1C",
+    "DocumentExtension": ".pdf",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-png",
+    "Source": "Cad\\Kernel\\DB\\Textures\\Documents\\TextureDocument.png",
+    "Sha256": "4063255C11B8A4F1B585AA0385C483B23427997F7DE8376E597B12CFA5768B35",
+    "DocumentExtension": ".png",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-txt",
+    "Source": "Cad\\Interop\\Acrobat\\DB\\Areas\\TextAreaEntity.png",
+    "Sha256": "A8FADC297E32DBE51E975CC80258DDE5D8D302F1ACB098ABBB6E69261E77A544",
+    "DocumentExtension": ".txt",
+    "IconMatch": "category"
+  },
+  {
+    "Key": "document-xml",
+    "Source": "Quote\\UI\\Quotations\\Commands\\ExportQuoteXMLCommand.png",
+    "Sha256": "940C0B2511AC54F24D169AF48807BE5EE0850C075E5B0D9A3AEA84014E0553C9",
+    "DocumentExtension": ".xml",
+    "IconMatch": "category"
   }
 ]

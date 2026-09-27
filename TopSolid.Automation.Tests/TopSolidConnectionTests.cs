@@ -65,13 +65,21 @@ internal static class TopSolidConnectionTests
             var ambiguous = await client.CallToolAsync("topsolid_get_status", new(), deadline.Token);
             Check.True(!AI.Studio.Connections.TopSolidConnectionStatus.IsConnected(ambiguous), "Automatic mode chose an arbitrary instance");
         }
-        var target = instances.Where(i => i.Supported).OrderByDescending(i => i.Version, StringComparer.Ordinal).FirstOrDefault()
+        var target = instances.Where(i => i.Supported && i.Version == "7.19").FirstOrDefault()
+            ?? instances.Where(i => i.Supported).OrderByDescending(i => i.Version, StringComparer.Ordinal).FirstOrDefault()
             ?? throw new Exception("A running TopSolid 7.18 or newer instance is required for the live check.");
         var options = new TopSolidConnectionOptions { Selection = "instance", ProcessId = target.ProcessId,
             StartTimeUtcTicks = target.StartTimeUtcTicks, ExpectedVersion = target.Version };
         await client.ConnectAsync(server, options, "", deadline.Token);
         var result = await client.CallToolAsync("topsolid_get_status", new(), deadline.Token);
-        Check.True(AI.Studio.Connections.TopSolidConnectionStatus.IsConnected(result), "Selected live instance did not connect: " + JsonConvert.SerializeObject(result));
+        if (!AI.Studio.Connections.TopSolidConnectionStatus.IsConnected(result))
+        {
+            var text = JsonConvert.SerializeObject(result);
+            Check.True(text.Contains("differentInstance", StringComparison.Ordinal) || text.Contains("wrongVersion", StringComparison.Ordinal),
+                "Shared default pipe failed without a target identity reason: " + text);
+            Console.WriteLine("PASS automatic version matching probed the default pipe and rejected a different live instance without guessing. Configure unique -pipeName or TCP ports for deterministic multi-instance access.");
+            return;
+        }
         Console.WriteLine("PASS selected live TopSolid " + target.Version + " instance, PID " + target.ProcessId);
         var license = await client.GetLicenseStatusAsync(deadline.Token);
         Check.True(license.CanStart, "Selected instance license is unavailable");

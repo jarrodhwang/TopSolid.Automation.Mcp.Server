@@ -125,6 +125,6 @@ internal static class CamWorkflowImprovementTests
             : (JObject)Receipt((string)args["name"]!)["value"]!});
         public Task<JObject> PrepareToolAsync(string name,JObject args,CancellationToken token)=>Task.FromResult(new JObject {["toolName"]=name,["arguments"]=args.DeepClone(),["target"]=new JObject {["name"]="Operation"},["confirmationToken"]="fixture"});
         public Task<McpToolResult> CallConfirmedToolAsync(string name,JObject args,string confirmationToken,CancellationToken token)
-        {Writes.Add((JObject)args.DeepClone());return Task.FromResult(new McpToolResult {StructuredContent=new JObject {["documentId"]="cam-rev-next",["originalDocumentId"]=args["documentId"]!.DeepClone(),["saved"]=false}});}
+        {Writes.Add((JObject)args.DeepClone());return Task.FromResult(new McpToolResult {StructuredContent=new JObject {["documentId"]="cam-rev-next",["originalDocumentId"]=args["documentId"]!.DeepClone(),["saved"]=false,["readBackVerified"]=true,["name"]=args["name"]!.DeepClone()}});}
     }
 }

@@ -33,7 +33,7 @@ internal static class Program
             {
                 Directory.CreateDirectory(Output);
                 if (args.Length == 2 && args[0] == "--machine") { await MachineChecks(args[1]); return; }
-                await ModelChecks(); await EntryCheck(); await UiChecks();
+                await ModelChecks(); await EntryCheck(); await UiChecks(); await PickerChecks();
                 if (args.Length == 2 && args[0] == "--live") await Live(args[1]);
                 Console.WriteLine("PASS operation details: complete pagination, exact targeting, typed writes, approval decline, revision rebasing, stale edits, favorites, navigation and light/dark layout.");
             }
@@ -155,7 +155,10 @@ internal static class Program
     [
         Real("Diameter@Tool", "Tool diameter", .012), Real("Overhang@Tool", "Tool overhang", .052),
         Real("CuttingSpeed@CuttingConditions|Tool", "Cutting speed", 2.5, "Speed"),
-        new() { ["name"] = "Feed@CuttingConditions", ["displayName"] = "Feed per tooth", ["valueType"] = "FeedRate", ["displayValue"] = "0.12 mm/tooth", ["editSupported"] = false, ["readOnly"] = false },
+        new() { ["name"] = "Feed@CuttingConditions", ["displayName"] = "Feed", ["valueType"] = "FeedRate", ["displayValue"] = "120 mm/min", ["editSupported"] = true, ["readOnly"] = false,
+            ["integerValue"] = 0, ["editableMode"] = true, ["editableValue"] = true,
+            ["feedRateValue"] = new JObject { ["realValueSI"] = .002, ["unitType"] = "Velocity", ["unitSymbol"] = "mm/min" },
+            ["allowedValues"] = new JArray(new JObject { ["value"] = 0, ["label"] = "Manual" }, new JObject { ["value"] = 3, ["label"] = "Automatic" }) },
         Real("Stock@Geometry", "Radial stock allowance", .0003), Real("Safety@Strategy", "Safety distance", .002),
         new() { ["name"] = "Mode@Strategy", ["displayName"] = "Milling direction", ["valueType"] = "Integer", ["integerValue"] = 0, ["displayValue"] = "Climb", ["editSupported"] = true, ["readOnly"] = false, ["smartType"] = "Basic",
             ["allowedValues"] = new JArray(new JObject { ["value"] = 0, ["label"] = "Climb" }, new JObject { ["value"] = 2, ["label"] = "Conventional" }) },
@@ -231,7 +234,7 @@ internal static class Program
                     Assert((string?)question.PreviewTargetFor("op")?["documentId"] == "cam-rev-2", "Parent selection has stale revision");
                     Assert(!apply.IsEnabled, "Verified changes stayed dirty");
                     pages.SelectedIndex = 2; await Layout(detail);
-                    Assert(Descendants<TextBlock>(detail).Any(c => c.Text == StudioStrings.Get("Cam.NativeEditor")), "Composite value has no read-only explanation");
+                    Assert(Editor(detail, "Feed").Text == "120" && Descendants<ComboBox>(detail).Single().SelectedItem is ComboBoxItem { Content: "Manual" }, "Composite mode/value editors are missing");
                     Render(detail, $"detail-cutting-{language}-{(dark ? "dark" : "light")}.png");
                     pages.SelectedIndex = 4; await Layout(detail);
                     Editor(detail, "Safety distance").Text = "5";
@@ -248,6 +251,29 @@ internal static class Program
             }
         }
         finally { owner.Close(); }
+    }
+    private static async Task PickerChecks()
+    {
+        var row = new JObject { ["name"] = "Faces@Geometry", ["displayName"] = "Machining faces", ["valueType"] = "Element", ["readOnly"] = false,
+            ["editSupported"] = true, ["nativeEditSupported"] = true, ["selectionKind"] = "Face", ["selectionMultiple"] = true, ["selectionFingerprint"] = "before" };
+        var draft = new CamParameterDraft(CamOperationDetails.Receipt(Element, row));
+        var response = new TaskCompletionSource<JObject?>();
+        var editor = new CamParameterInput(draft, _ => response.Task);
+        var host = new Window { Content = editor, Width = 420, Height = 170, Left = -20000, Top = -20000, ShowInTaskbar = false, ShowActivated = false };
+        host.Show(); await Layout(host);
+        try {
+            var pick = Descendants<Button>(editor).Single(); pick.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(editor.Picking && !pick.IsEnabled && !draft.Changed(editor.Arguments()), "Picker opening staged a write or allowed duplicate selection");
+            var selected = new JObject { ["status"] = "selected", ["selectionId"] = Guid.NewGuid().ToString("D"), ["kind"] = "Face", ["count"] = 2, ["element"] = Element.DeepClone(), ["name"] = row["name"]!.DeepClone() };
+            response.SetResult(selected); await Layout(host);
+            Assert(!editor.Picking && pick.IsEnabled && draft.Changed(editor.Arguments()), "Completed native selection was not staged");
+            response = new TaskCompletionSource<JObject?>(); pick.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            response.SetResult(new JObject { ["status"] = "cancelled" }); await Layout(host);
+            Assert(JToken.DeepEquals(editor.SelectedReceipt, selected), "Cancelling a second picker lost the previous selection");
+            var restored = new CamParameterInput(draft); restored.Restore(editor.Arguments(), editor.SelectedReceipt);
+            Assert(JToken.DeepEquals(restored.Arguments(), editor.Arguments()), "Reload after declined confirmation lost its staged selection");
+            host.Content = restored; await Layout(host); Render(host, "native-parameter-selection.png");
+        } finally { host.Close(); }
     }
     private static async Task EntryCheck()
     {
@@ -399,7 +425,7 @@ internal static class Program
             var row = Rows.Single(r => (string?)r["name"] == (string?)args["name"]);
             var field = (string)args["valueType"]! switch { "Real" => "realValueSI", "Integer" => "integerValue", "Boolean" => "booleanValue", _ => "textValue" };
             row[field] = args[field]!.DeepClone(); row["displayValue"] = args[field]!.ToString();
-            return Task.FromResult(new McpToolResult { StructuredContent = new JObject { ["originalDocumentId"] = args["documentId"]!.DeepClone(), ["documentId"] = "cam-rev-" + Writes.Count, ["saved"] = false } });
+            return Task.FromResult(new McpToolResult { StructuredContent = new JObject { ["originalDocumentId"] = args["documentId"]!.DeepClone(), ["documentId"] = "cam-rev-" + Writes.Count, ["saved"] = false, ["readBackVerified"] = true, ["name"] = args["name"]!.DeepClone() } });
         }
     }
 }

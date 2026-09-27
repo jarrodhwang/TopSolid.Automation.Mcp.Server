@@ -1,11 +1,9 @@
 using System.IO;
-using System.Text;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using TopSolid.Automation.AI.Studio.AI;
 using TopSolid.Automation.AI.Studio.Chat;
 using TopSolid.Automation.AI.Studio.Mcp;
-using TopSolid.Automation.AI.Studio.Preview;
 using TopSolid.Automation.AI.Studio.Settings;
 using TopSolid.Automation.Mcp.Contracts;
 
@@ -18,11 +16,6 @@ internal static class CamAutomationTests
         await CamMethodBrowserTests.Run();
         var options = new CamMethodOptions();
         Check.True(options.KeepAssociativity && options.UseCuttingConditions && !options.LaunchDeferred && !options.ManualExecution && !options.ReuseAnswers && !options.SilentMode, "Native execution defaults changed");
-        Check.True(CamAutomationPreparation.Matches("이 부품 형상 분석해줘", new() { Cam = true }), "Color-free Korean analysis routing");
-        Check.True(!CamAutomationPreparation.Matches("Explain how CAM analysis works", new() { Cam = true }), "Explanation became an execution workflow");
-        Check.True(!CamAutomationPreparation.Matches("이 부품 형상 분석해줘", new() { Cad = true }), "CAD-only analysis was intercepted");
-        Check.True(!CamAutomationPreparation.Matches("Analyze this part and prepare CAM colors", new() { Cam = true }), "Manual color route lost");
-        Check.True(CamAutomationPreparation.ResumeMatches("CAM 재개") && !CamAutomationPreparation.ResumeMatches("CAM 재개하지 마"), "Resume intent routing");
         var method = Method(); method.Validate();
         var duplicate = method.Snapshot(); duplicate.Inputs = [new() { Name = "feed", ValueType = "real", UnitType = "Speed", Value = new JValue(1.0) }, new() { Name = "feed" }];
         Check.Throws<ArgumentException>(duplicate.Validate);
@@ -40,7 +33,7 @@ internal static class CamAutomationTests
             var rebase = fixture.Snapshot(); CamAutomationGeometry.Rebase(rebase, "rev-new"); rebase.Validate();
             Check.Equal("rev-new", (string)rebase.Steps[0].Colors.ToArguments()["targets"]![0]!["target"]!["face"]!["element"]!["documentId"]!, "Geometry target was not rebased");
             Check.Equal("method-rev", rebase.Steps[0].Method.MethodDocumentId, "Rebase changed external method revision");
-            VerifyModelBoundary(); VerifyFaceMapping();
+            VerifyModelBoundary();
             foreach (var review in new[] { false, true }) foreach (var colorApproval in new[] { false, true }) foreach (var methodApproval in new[] { false, true })
             {
                 var client = new Client(); using var model = Model(); var confirms = 0;
@@ -48,7 +41,7 @@ internal static class CamAutomationTests
                 session.ReviewCamAutomationAsync = (p, _) => Task.FromResult(review ? p : null);
                 session.ConfirmChangeAsync = (_, _) => Task.FromResult(colorApproval);
                 session.ConfirmCamMethodsAsync = (p, _) => { confirms++; return Task.FromResult(methodApproval ? p : null); };
-                await session.SendAsync("이 부품 형상 분석해줘", CancellationToken.None);
+                await session.SendAsync("이 부품의 CAM 공정을 계획해줘", CancellationToken.None);
                 Check.Equal(review && colorApproval ? 1 : 0, client.ColorWrites, "Color review/Access boundary");
                 Check.Equal(review && colorApproval && methodApproval ? 1 : 0, client.MethodWrites, "Mandatory method confirmation boundary");
                 Check.Equal(review && colorApproval ? 1 : 0, confirms, "Method dialog appeared before prepared colors");
@@ -57,7 +50,7 @@ internal static class CamAutomationTests
             await ResumeAndStaleness(); await MultipleProcesses(); await UnknownOutcome();
             var proposal = new JObject { ["toolName"] = CamAutomationPreparation.ExecuteMethod, ["arguments"] = new JObject(), ["target"] = new JObject { ["documentId"] = "rev" } };
             foreach (var permission in Enum.GetValues<PermissionMode>()) Check.True(PermissionPolicy.Evaluate(permission, proposal).RequiresApproval, "Method bypassed confirmation under " + permission);
-            var tools = new ToolExposure([new McpToolDefinition { Name = CamAutomationPreparation.ExecuteMethod }], "execute method"); Check.True(!tools.Catalog.Contains(CamAutomationPreparation.ExecuteMethod), "Generic model can bypass method registration/review");
+            var tools = new ToolExposure([new McpToolDefinition { Name = CamAutomationPreparation.ExecuteMethod }]); Check.True(!tools.Catalog.Contains(CamAutomationPreparation.ExecuteMethod), "Generic model can bypass method registration/review");
         } finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }
     private static void VerifyModelBoundary()
@@ -71,33 +64,13 @@ internal static class CamAutomationTests
         var uncertain = Plan(); uncertain.Steps.Clear(); CamAutomationPreparation.AddProposals(uncertain, JObject.Parse("{processes:[],unassigned:[{targetKey:'g1',reason:'Insufficient evidence of a hole'}]}"), aliases, methods);
         Check.Equal(0, uncertain.Steps.Count, "Ambiguous geometry acquired a process");
     }
-    private static void VerifyFaceMapping()
-    {
-        var row = Geometry(); var bytes = Mesh(row);
-        var display = CamFaceGeometry.Decode(bytes, "rev", [row], CancellationToken.None); Check.Equal(1, display.Single().Scene!.Triangles, "Native mesh decode");
-        var forged = JObject.Parse(Encoding.UTF8.GetString(bytes)); forged["items"]![0]!["face"]!["label"]!["id"] = 99;
-        Check.Throws<InvalidDataException>(() => CamFaceGeometry.Decode(Encoding.UTF8.GetBytes(forged.ToString()), "rev", [row], CancellationToken.None));
-        forged = JObject.Parse(Encoding.UTF8.GetString(bytes)); forged["items"]![0]!["fingerprint"] = "stale";
-        Check.Throws<InvalidDataException>(() => CamFaceGeometry.Decode(Encoding.UTF8.GetBytes(forged.ToString()), "rev", [row], CancellationToken.None));
-        forged = JObject.Parse(Encoding.UTF8.GetString(bytes)); forged["items"]![0]!["indices"]![2] = 999;
-        Check.Throws<InvalidDataException>(() => CamFaceGeometry.Decode(Encoding.UTF8.GetBytes(forged.ToString()), "rev", [row], CancellationToken.None));
-        var unavailable = JObject.Parse(Encoding.UTF8.GetString(bytes)); var missing = (JObject)unavailable["items"]![0]!;
-        missing.Remove("positions"); missing.Remove("indices"); missing["status"] = "unavailable"; missing["reason"] = "Native display is not current.";
-        var excluded = CamFaceGeometry.Decode(Encoding.UTF8.GetBytes(unavailable.ToString()), "rev", [row], CancellationToken.None).Single();
-        Check.True(excluded.Scene == null && excluded.Reason == "Native display is not current.", "Unmapped face was rendered or lost its exclusion reason");
-        missing["face"]!["label"]!["id"] = 99;
-        Check.Throws<InvalidDataException>(() => CamFaceGeometry.Decode(Encoding.UTF8.GetBytes(unavailable.ToString()), "rev", [row], CancellationToken.None));
-    }
-    internal static byte[] Mesh(JObject row) => Encoding.UTF8.GetBytes(new JObject { ["version"] = 1, ["documentId"] = "rev", ["units"] = "m", ["items"] = new JArray(new JObject {
-        ["key"] = row["key"], ["fingerprint"] = row["fingerprint"], ["face"] = row["target"]!["face"], ["color"] = row["color"],
-        ["positions"] = new JArray(0, 0, 0, .01, 0, 0, 0, .01, 0), ["indices"] = new JArray(0, 1, 2) }) }.ToString(Formatting.None));
     private static async Task ResumeAndStaleness()
     {
         foreach (var stale in new[] { "none", "color", "geometry" })
         {
             var client = new Client(); using var model = Model(); var session = Session(model, client);
             session.ConfirmCamMethodsAsync = (_, _) => Task.FromResult<CamAutomationPlan?>(null);
-            await session.SendAsync("Analyze this CAM part", CancellationToken.None); Check.Equal(1, client.ColorWrites, "Preparation not retained after cancelled launch");
+            await session.SendAsync("Plan machining processes for this CAM part", CancellationToken.None); Check.Equal(1, client.ColorWrites, "Preparation not retained after cancelled launch");
             session.Clear(); Check.True(session.PreparedCamPlan != null && session.ContextOptions.Cam, "Clear discarded pending CAM plan or context");
             if (stale == "color") client.Row["color"] = JObject.Parse("{r:1,g:2,b:3}");
             if (stale == "geometry") client.Row["geometryFingerprint"] = new string('B', 64);
@@ -114,7 +87,7 @@ internal static class CamAutomationTests
             var client = new Client(); using var model = Model(true); var session = Session(model, client);
             session.CamMethods = [Method(), Method("second")];
             session.ConfirmCamMethodsAsync = (p, _) => { p.Steps[0].Method.Options.KeepAssociativity = associative; p.Steps[0].Method.Options.LaunchDeferred = deferred; return Task.FromResult<CamAutomationPlan?>(p); };
-            await session.SendAsync("Analyze this CAM part", CancellationToken.None);
+            await session.SendAsync("Plan machining processes for this CAM part", CancellationToken.None);
             Check.Equal(associative || deferred ? 1 : 2, client.MethodWrites, "Unsafe recolor reached subsequent method");
             Check.Equal(associative || deferred ? 1 : 2, client.ColorWrites, "Recolor ordering");
             Check.True(client.Actions.Take(2).SequenceEqual(new[] { "colors", "method" }), "Method ran before preparation");
@@ -123,10 +96,10 @@ internal static class CamAutomationTests
     private static async Task UnknownOutcome()
     {
         var client = new Client { FailExecution = true }; using var model = Model(); var session = Session(model, client);
-        await session.SendAsync("Analyze this CAM part", CancellationToken.None); await session.SendAsync("CAM 재개", CancellationToken.None);
+        await session.SendAsync("Plan machining processes for this CAM part", CancellationToken.None); await session.SendAsync("CAM 재개", CancellationToken.None);
         Check.Equal(1, client.MethodWrites, "Unknown native execution was retried");
     }
-    private static ChatSession Session(IAiProvider model, Client client) => new(model, client) { ContextOptions = new() { Cam = true }, CamMethods = [Method()],
+    private static ChatSession Session(IAiProvider model, Client client) => new(new WorkflowAiProvider(model, CamPreparationTools.Plan, CamPreparationTools.Resume), client) { ContextOptions = new() { Cam = true }, CamMethods = [Method()],
         ReviewCamAutomationAsync = (p, _) => Task.FromResult<CamAutomationPlan?>(p), ConfirmChangeAsync = (_, _) => Task.FromResult(true), ConfirmCamMethodsAsync = (p, _) => Task.FromResult<CamAutomationPlan?>(p) };
     private static FakeAiProvider Model(bool two = false) => new() { Reply = (_, _, _) => Task.FromResult(new AiReply { ToolCalls = [new() { Id = "proposal", Name = CamAutomationPreparation.Proposal, Arguments = Proposal(two) }] }) };
     private static JObject Proposal(bool two = false)

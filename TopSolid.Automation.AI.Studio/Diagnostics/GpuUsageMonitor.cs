@@ -4,7 +4,15 @@ using System.Text.RegularExpressions;
 namespace TopSolid.Automation.AI.Studio.Diagnostics;
 
 internal sealed record GpuCounterValue(string Instance, double Value);
-internal sealed record GpuAdapterSample(string Id, double? UtilizationPercent, double? DedicatedBytes, double? SharedBytes);
+internal sealed record GpuAdapterSample(
+    string Id,
+    string? Name,
+    bool IsIntegrated,
+    double? UtilizationPercent,
+    double? DedicatedBytes,
+    double? DedicatedCapacityBytes,
+    double? SharedBytes,
+    double? SharedCapacityBytes);
 internal sealed record GpuUsageSample(DateTimeOffset Timestamp, IReadOnlyList<GpuAdapterSample> Adapters, string? Error = null)
 {
     public static GpuUsageSample Unavailable(string? error = null) => new(DateTimeOffset.Now, [], error);
@@ -18,7 +26,8 @@ internal static class GpuCounterReducer
     private static readonly Regex Engine = new(@"_eng_(?<engine>\d+)(?:_|$)", RegexOptions.CultureInvariant);
 
     public static GpuUsageSample Reduce(IEnumerable<GpuCounterValue> engines, IEnumerable<GpuCounterValue> dedicated,
-        IEnumerable<GpuCounterValue> shared, string? error = null)
+        IEnumerable<GpuCounterValue> shared, string? error = null,
+        IReadOnlyDictionary<string, GpuAdapterDescriptor>? descriptors = null)
     {
         var adapterIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var engineTotals = new Dictionary<(string Adapter, string Engine), double>();
@@ -33,12 +42,23 @@ internal static class GpuCounterReducer
         }
         var dedicatedByAdapter = ReadMemory(dedicated, adapterIds);
         var sharedByAdapter = ReadMemory(shared, adapterIds);
-        var samples = adapterIds.OrderBy(id => id, StringComparer.Ordinal).Take(32).Select(id =>
+        // Once DXGI has identified real display adapters, omit counter-only software/virtual LUIDs.
+        if (descriptors is { Count: > 0 }) adapterIds.RemoveWhere(id => !descriptors.ContainsKey(id));
+        var samples = adapterIds
+            .OrderBy(id => descriptors != null && descriptors.TryGetValue(id, out var descriptor) && !descriptor.IsIntegrated ? 0 : 1)
+            .ThenByDescending(id => descriptors != null && descriptors.TryGetValue(id, out var descriptor) ? descriptor.DedicatedCapacityBytes ?? 0 : 0)
+            .ThenBy(id => descriptors != null && descriptors.TryGetValue(id, out var descriptor) ? descriptor.Name : id, StringComparer.OrdinalIgnoreCase)
+            .Take(32).Select(id =>
         {
             var utilization = engineTotals.Where(pair => pair.Key.Adapter == id).Select(pair => pair.Value).ToArray();
-            return new GpuAdapterSample(id, utilization.Length == 0 ? null : Math.Clamp(utilization.Max(), 0, 100),
+            GpuAdapterDescriptor? descriptor = null;
+            if (descriptors != null && descriptors.TryGetValue(id, out var found)) descriptor = found;
+            return new GpuAdapterSample(id, descriptor?.Name, descriptor?.IsIntegrated ?? false,
+                utilization.Length == 0 ? null : Math.Clamp(utilization.Max(), 0, 100),
                 dedicatedByAdapter.TryGetValue(id, out var dedicatedBytes) ? dedicatedBytes : null,
-                sharedByAdapter.TryGetValue(id, out var sharedBytes) ? sharedBytes : null);
+                descriptor?.DedicatedCapacityBytes,
+                sharedByAdapter.TryGetValue(id, out var sharedBytes) ? sharedBytes : null,
+                descriptor?.SharedCapacityBytes);
         }).ToArray();
         return new GpuUsageSample(DateTimeOffset.Now, samples, error);
     }
@@ -105,9 +125,11 @@ internal sealed class PdhGpuCounterReader : IGpuCounterReader
     private readonly IntPtr dedicated;
     private readonly IntPtr shared;
     private readonly string? initializationError;
+    private readonly IReadOnlyDictionary<string, GpuAdapterDescriptor> adapters;
 
     public PdhGpuCounterReader()
     {
+        adapters = GpuAdapterCatalog.Read();
         var status = PdhOpenQuery(null, UIntPtr.Zero, out query);
         if (status != 0) throw new InvalidOperationException($"PDH query: 0x{status:X8}");
         try
@@ -129,7 +151,7 @@ internal sealed class PdhGpuCounterReader : IGpuCounterReader
         if (initializationError != null) return GpuUsageSample.Unavailable(initializationError);
         var status = PdhCollectQueryData(query);
         if (status != 0) return GpuUsageSample.Unavailable($"PDH collection: 0x{status:X8}");
-        return GpuCounterReducer.Reduce(ReadValues(engines), ReadValues(dedicated), ReadValues(shared));
+        return GpuCounterReducer.Reduce(ReadValues(engines), ReadValues(dedicated), ReadValues(shared), descriptors: adapters);
     }
 
     private static IReadOnlyList<GpuCounterValue> ReadValues(IntPtr counter)

@@ -56,6 +56,8 @@ public sealed class AppSettings
     public List<TopSolid.Automation.Mcp.Contracts.CamMethodDefinition> CamMethods { get; set; } = [];
     public PreviewDefaults PreviewDefaults { get; set; } = new();
     public string AppearanceMode { get; set; } = "topsolid";
+    public string GraphicsApi { get; set; } = "direct3d11";
+    public string GraphicsQuality { get; set; } = "high";
     public string InterfaceLanguage { get; set; } = "system";
     public string ResponseLanguage { get; set; } = "auto";
 

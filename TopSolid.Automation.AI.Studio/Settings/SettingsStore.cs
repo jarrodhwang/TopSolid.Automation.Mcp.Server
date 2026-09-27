@@ -73,6 +73,8 @@ public sealed class SettingsStore
                 settings.PreviewDefaults = new(preview.Value<bool?>("edges") ?? false, preview.Value<bool?>("part") ?? true,
                     preview.Value<bool?>("stock") ?? true, preview.Value<bool?>("machine") ?? true);
             settings.AppearanceMode = ReadChoice(data, "appearanceMode", "topsolid", "topsolid", "system", "light", "dark");
+            settings.GraphicsApi = GraphicsPreferences.NormalizeApi(ReadString(data, "graphicsApi"));
+            settings.GraphicsQuality = GraphicsPreferences.NormalizeQuality(ReadString(data, "graphicsQuality"));
             settings.InterfaceLanguage = ReadChoice(data, "interfaceLanguage", "system", "system", "en", "ko", "ja", "zh", "fr", "de", "es", "pt");
             settings.ResponseLanguage = ReadChoice(data, "responseLanguage", "auto", "auto", "en", "ko", "ja", "zh", "fr", "de", "es", "pt");
             if (data["ollamaFastGptOss"]?.Type == JTokenType.Boolean) settings.OllamaFastGptOss = (bool)data["ollamaFastGptOss"]!;
@@ -192,6 +194,8 @@ public sealed class SettingsStore
             ["contextOptions"] = JObject.FromObject(settings.ContextOptions),
             ["camColorStandard"] = JObject.FromObject(settings.CamColorStandard),
             ["appearanceMode"] = settings.AppearanceMode,
+            ["graphicsApi"] = GraphicsPreferences.NormalizeApi(settings.GraphicsApi),
+            ["graphicsQuality"] = GraphicsPreferences.NormalizeQuality(settings.GraphicsQuality),
             ["previewDefaults"] = new JObject { ["edges"] = settings.PreviewDefaults.Edges, ["part"] = settings.PreviewDefaults.Part,
                 ["stock"] = settings.PreviewDefaults.Stock, ["machine"] = settings.PreviewDefaults.Machine },
             ["interfaceLanguage"] = settings.InterfaceLanguage,

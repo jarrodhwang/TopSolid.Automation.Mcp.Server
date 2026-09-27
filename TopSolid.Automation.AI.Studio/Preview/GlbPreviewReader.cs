@@ -12,7 +12,8 @@ namespace TopSolid.Automation.AI.Studio.Preview;
 internal static class GlbPreviewReader
 {
     internal const int MaximumBytes = TopSolid.Automation.Mcp.Contracts.GraphicPreviewQuality.MaximumGlbBytes;
-    internal static PreviewScene Read(byte[] bytes, CancellationToken token, bool nativeColors = false, bool zUp = false, Action<int, PreviewScene>? nodeScene = null)
+    internal static PreviewScene Read(byte[] bytes, CancellationToken token, bool nativeColors = false, bool zUp = false,
+        Action<int, PreviewScene>? nodeScene = null, int maximumTriangles = PreviewScene.MaximumTriangles, Action<double>? progress = null)
     {
         if (bytes.Length is < 28 or > MaximumBytes || U32(0) != 0x46546C67 || U32(4) != 2 || U32(8) != bytes.Length)
             throw new InvalidDataException("Invalid GLB header.");
@@ -30,12 +31,14 @@ internal static class GlbPreviewReader
         var binaryLength = (int?)buffers[0]["byteLength"] ?? -1;
         if (binaryLength < 0 || binaryLength > bytes.Length - binStart || bytes.Length - binStart - binaryLength > 3) throw new InvalidDataException("Invalid GLB buffer.");
         var nodes = root["nodes"] as JArray ?? throw new InvalidDataException("Missing scene nodes.");
-        if (nodes.Count > 2048) throw new InvalidDataException("Too many scene nodes.");
+        if (nodes.Count > TopSolid.Automation.Mcp.Contracts.GraphicPreviewQuality.MaximumPreviewNodes)
+            throw new InvalidDataException("Too many scene nodes.");
         var meshes = new List<PreviewMesh>(); var visited = new HashSet<int>(); var triangles = 0; var vertices = 0;
         var components = new List<PreviewScene>();
         var scene = Entry("scenes", (int?)root["scene"] ?? 0);
+        progress?.Invoke(.02);
         foreach (var node in scene["nodes"] as JArray ?? throw new InvalidDataException("Missing scene roots.")) Walk((int)node, Matrix3D.Identity, 0);
-        return nodeScene == null ? PreviewScene.Build(meshes, token) : PreviewScene.Combine(components.ToArray());
+        return nodeScene == null ? PreviewScene.Build(meshes, token, maximumTriangles, progress) : PreviewScene.CombineWithLimit(maximumTriangles, components.ToArray());
 
         uint U32(int offset)
         { if (offset < 0 || offset > bytes.Length - 4) throw new InvalidDataException("Truncated GLB."); return BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset, 4)); }
@@ -45,6 +48,7 @@ internal static class GlbPreviewReader
         {
             token.ThrowIfCancellationRequested();
             if (depth > 64 || !visited.Add(index)) throw new InvalidDataException("Invalid scene hierarchy.");
+            progress?.Invoke(Math.Min(.15, .02 + .13 * visited.Count / Math.Max(1d, nodes.Count)));
             var node = Entry("nodes", index); var transform = Transform(node); transform.Append(parent);
             if (node["skin"] != null || node["weights"] != null) throw new InvalidDataException("Unsupported deformed mesh.");
             if (node["mesh"] is JValue meshIndex)
@@ -54,12 +58,13 @@ internal static class GlbPreviewReader
                 foreach (var p in mesh["primitives"] as JArray ?? throw new InvalidDataException("Missing primitives."))
                 {
                     if (((int?)p["mode"] ?? 4) != 4 || p["targets"] != null || p["extensions"] != null) throw new InvalidDataException("Unsupported primitive.");
-                    if (meshes.Count >= 512) throw new InvalidDataException("Too many display meshes.");
+                    if (meshes.Count >= TopSolid.Automation.Mcp.Contracts.GraphicPreviewQuality.MaximumPreviewMeshes)
+                        throw new InvalidDataException("Too many display meshes.");
                     var positionAccessor = Accessor((int?)p["attributes"]?["POSITION"] ?? -1, "VEC3", 5126);
                     // Instancing may reuse a tiny buffer thousands of times. Bound expanded geometry,
                     // including unused positions, before allocating transformed arrays.
                     vertices = checked(vertices + positionAccessor.Count);
-                    if (vertices > PreviewScene.MaximumTriangles * 3 || vertices > Math.Max(300000, binaryLength * 4L / 12)) throw new InvalidDataException("Expanded preview geometry is too large.");
+                    if (vertices > maximumTriangles * 3 || vertices > Math.Max(300000, binaryLength * 4L / 12)) throw new InvalidDataException("Expanded preview geometry is too large.");
                     var positions = new Point3D[positionAccessor.Count];
                     for (var i = 0; i < positions.Length; i++)
                     {
@@ -83,7 +88,7 @@ internal static class GlbPreviewReader
                     }
                     else indices = Enumerable.Range(0, positions.Length).ToArray();
                     triangles = checked(triangles + indices.Length / 3);
-                    if (indices.Length % 3 != 0 || triangles > PreviewScene.MaximumTriangles) throw new InvalidDataException("Invalid or oversized triangle data.");
+                    if (indices.Length % 3 != 0 || triangles > maximumTriangles) throw new InvalidDataException("Invalid or oversized triangle data.");
                     if (transform.Determinant < 0) for (var i = 0; i < indices.Length; i += 3) (indices[i + 1], indices[i + 2]) = (indices[i + 2], indices[i + 1]);
                     Vector3D[]? normals = null;
                     if (p["attributes"]?["NORMAL"] != null)
@@ -105,7 +110,8 @@ internal static class GlbPreviewReader
                 }
                 if (nodeScene != null && meshes.Count > firstMesh)
                 {
-                    var component = PreviewScene.Build(meshes.Skip(firstMesh).ToArray(), token);
+                    var component = PreviewScene.Build(meshes.Skip(firstMesh).ToArray(), token, maximumTriangles,
+                        progress == null ? null : value => progress(.15 + .85 * value));
                     components.Add(component); nodeScene(index, component);
                 }
             }
@@ -121,7 +127,7 @@ internal static class GlbPreviewReader
             var elementSize = width * (type == "VEC3" ? 3 : 1); var stride = (int?)view["byteStride"] ?? elementSize;
             var viewOffset = (int?)view["byteOffset"] ?? 0; var accessorOffset = (int?)a["byteOffset"] ?? 0; var viewLength = (int?)view["byteLength"] ?? -1;
             if ((string?)a["type"] != type || component.HasValue && kind != component || a["sparse"] != null || (bool?)a["normalized"] == true || (int?)view["buffer"] != 0 ||
-                count <= 0 || count > PreviewScene.MaximumTriangles * 3 || stride < elementSize || stride > 252 || viewOffset < 0 || accessorOffset < 0 || viewLength < 0 ||
+            count <= 0 || count > maximumTriangles * 3 || stride < elementSize || stride > 252 || viewOffset < 0 || accessorOffset < 0 || viewLength < 0 ||
                 (long)viewOffset + viewLength > binaryLength || (long)accessorOffset + (long)(count - 1) * stride + elementSize > viewLength)
                 throw new InvalidDataException("Invalid accessor bounds.");
             return (checked(binStart + viewOffset + accessorOffset), stride, count, kind);

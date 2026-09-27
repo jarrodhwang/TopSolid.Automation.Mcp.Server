@@ -1,5 +1,5 @@
 <UserControl x:Class="TopSolid.Automation.AI.Studio.Connections.TopSolidConnectionEditor"
- xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:appearance="clr-namespace:TopSolid.Automation.AI.Studio.Appearance">
  <UserControl.Resources>
   <Style x:Key="ConnectionLabel" TargetType="TextBlock"><Setter Property="Margin" Value="0,16,0,6"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
  </UserControl.Resources>
@@ -23,7 +23,7 @@
    </StackPanel>
    <TextBlock x:Name="TcpHint" Text="{DynamicResource Ui.TsConnection.TcpHint}" Margin="0,12,0,0" TextWrapping="Wrap" Foreground="{DynamicResource MutedTextBrush}"/>
    <TextBlock Text="{DynamicResource Ui.TsConnection.Version}" Style="{StaticResource ConnectionLabel}"/>
-   <ComboBox x:Name="VersionBox" IsEditable="True" TextBoxBase.TextChanged="FieldChanged" AutomationProperties.Name="{DynamicResource Ui.TsConnection.Version}"/>
+   <ComboBox x:Name="VersionBox" appearance:ControlChrome.SuppressTextSelection="True" AutomationProperties.Name="{DynamicResource Ui.TsConnection.Version}"/>
    <StackPanel x:Name="LocalFields">
     <TextBlock Text="{DynamicResource Ui.TsConnection.Selection}" Style="{StaticResource ConnectionLabel}"/>
     <ComboBox x:Name="SelectionBox" SelectedValuePath="Tag" SelectionChanged="SelectionChanged" AutomationProperties.Name="{DynamicResource Ui.TsConnection.Selection}">

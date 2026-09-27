@@ -74,6 +74,20 @@ internal static class UserQuestionTests
             Check.Equal(128, (int)color.Answer("#ff8000").Data["value"]!["g"]!, "Color value mismatch"); Reject(() => color.Answer("red"));
             var textQuestion = new QuestionSources().Create(new JObject { ["question"] = "Name", ["kind"] = "text" });
             Check.Equal("Part A", (string?)textQuestion.Answer("Part A").Data["value"], "Text input changed"); Reject(() => textQuestion.Answer(" "));
+            // Replay the local-model payload from the 2026-09-23 diagnostic export.
+            // Empty optional fields and the UI-style input/text labels must open a
+            // free-text question without weakening receipt-backed selections.
+            var localInput = new JObject { ["question"] = "Dimensions?", ["kind"] = "input", ["itemKind"] = "text",
+                ["sources"] = new JArray(), ["choices"] = new JArray(), ["unit"] = "", ["minimum"] = 1, ["maximum"] = 1, ["multiple"] = false };
+            var localQuestion = new QuestionSources().Create(localInput);
+            Check.Equal("text", localQuestion.Kind, "Local-model free-text alias was not normalized");
+            Check.Equal("Dimensions supplied", (string?)localQuestion.Answer("Dimensions supplied").Data["value"], "Free-text answer was changed");
+            localInput["unit"] = "mm";
+            Check.Equal("text", new QuestionSources().Create(localInput).Kind, "Logged input question with a unit was rejected");
+            localInput["choices"] = new JArray("Invented object"); Reject(() => new QuestionSources().Create(localInput));
+            localInput["choices"] = new JArray(); localInput["sources"] = new JArray(new JObject { ["toolCallId"] = "invented", ["path"] = "/items" });
+            Reject(() => new QuestionSources().Create(localInput));
+            Reject(() => new QuestionSources().Create(new JObject { ["question"] = "Dimensions?", ["kind"] = "select", ["sources"] = new JArray(), ["choices"] = new JArray(), ["unit"] = "" }));
             foreach (var key in StudioStrings.Keys.Where(k => k.StartsWith("Question.") || k == "Activity.Question"))
             { StudioStrings.Apply("en"); var en = StudioStrings.Get(key); StudioStrings.Apply("ko"); Check.True(StudioStrings.Get(key) != key && en != key, "Missing question translation: " + key); }
             StudioStrings.Apply("en");
@@ -278,7 +292,7 @@ internal static class UserQuestionTests
     {
         public bool IsConnected => true;
         public int Writes { get; private set; }
-        public IReadOnlyList<McpToolDefinition> Tools { get; } = new[] { "topsolid_list_projects", "topsolid_get_document_creation_context", "topsolid_create_part_document", "topsolid_test_change" }
+        public IReadOnlyList<McpToolDefinition> Tools { get; } = new[] { "topsolid_list_projects", "topsolid_get_document_creation_context", "topsolid_create_document", "topsolid_create_part_document", "topsolid_test_change" }
             .Select(name => new McpToolDefinition { Name = name, Annotations = new JObject { ["readOnlyHint"] = name.Contains("list") || name.Contains("context") }, InputSchema = new JObject { ["type"] = "object" } }).ToArray();
         public Task<McpToolResult> CallToolAsync(string name, JObject args, CancellationToken token)
         {

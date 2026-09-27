@@ -48,17 +48,17 @@ internal static class ToolPreviewRegressionTests
         toolMcp.OnCall = _ => Task.FromResult(new McpToolResult { StructuredContent = new JObject { ["items"] = new JArray(
             JObject.Parse("{name:'T1',toolDisplayName:'T 1 : Side Mill D10 L25 SD10',toolPreviewDocumentId:'library-tool'}")) } });
         using var toolModel = new FakeAiProvider(); var toolPreviewOpened = 0;
-        var toolSession = new ChatSession(toolModel, toolMcp)
+        var toolSession = new ChatSession(new WorkflowAiProvider(toolModel, PreviewWorkflowTools.Tool), toolMcp)
         {
             AskUserAsync = (q, _) => Task.FromResult<QuestionAnswer?>(q.Answer(selectedKeys: [q.Choices[0].Key])),
             ShowGraphicPreviewAsync = (target, _) => { Check.Equal("library-tool", (string?)target["documentId"], "Tool preview opened the CAM owner instead of the definition document"); toolPreviewOpened++; return Task.CompletedTask; }
         };
         var toolAnswer = await toolSession.SendAsync("T1 공구를 선택해서 실제 공구 정의 문서의 3D 프리뷰를 보여줘.", CancellationToken.None);
-        Check.True(toolPreviewOpened == 1 && toolModel.CompletionCount == 0 && toolAnswer.Contains("preview", StringComparison.OrdinalIgnoreCase), "Attached log's T1 request still became raw text or used model inference");
+        Check.True(toolPreviewOpened == 1 && toolModel.CompletionCount == 0 && toolAnswer.Contains("preview", StringComparison.OrdinalIgnoreCase), $"T1 preview failed: shown={toolPreviewOpened}, innerModel={toolModel.CompletionCount}, calls={string.Join(',', toolMcp.Calls.Select(c => c.Name))}, answer={toolAnswer}");
         var mcp = new FakeMcpClient { Tools = [new() { Name = "topsolid_get_active_document", Annotations = new JObject { ["readOnlyHint"] = true } }] };
         mcp.OnCall = _ => Task.FromResult(new McpToolResult { StructuredContent = JObject.Parse("{document:{documentId:'active-cam',name:'CAM'}}") });
         using var model = new FakeAiProvider(); var opened = 0;
-        var session = new ChatSession(model, mcp) { ShowGraphicPreviewAsync = (target, _) => {
+        var session = new ChatSession(new WorkflowAiProvider(model, PreviewWorkflowTools.Document, PreviewWorkflowTools.Document), mcp) { ShowGraphicPreviewAsync = (target, _) => {
             Check.Equal("active-cam", (string)target["documentId"]!, "Graphical preview changed its resolved active document"); opened++; return Task.CompletedTask; } };
         await session.SendAsync("Show a graphical preview of the active TopSolid document", CancellationToken.None);
         Check.True(opened == 1 && model.CompletionCount == 0 && mcp.Calls.Count == 1, "Log's explicit preview request was answered as text instead of opening the viewport");

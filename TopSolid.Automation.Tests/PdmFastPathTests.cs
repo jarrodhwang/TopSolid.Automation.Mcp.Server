@@ -13,6 +13,15 @@ internal static class PdmFastPathTests
     public static async Task Run()
     {
         Check.True(PdmCreateRequest.Parse(PartRequest)?.Kind == "part", "Reported quoted part request must be recognized");
+        Check.True(PdmCreateRequest.Parse("이 프로젝트에 새로운 파트파일 하나 생성해줘") is { Kind: "part", Name: null, Project: null, Extension: ".TopPrt" },
+            "Short Korean current-project part request must use the deterministic extension workflow");
+        foreach (var extension in new[] { ".TopPrt", ".TopMac", ".TopMillTurn", ".TopNewPrtSet", ".TopDrf", ".TopAsm", ".TopEld", ".TopMillTurnMethod", ".TopMet", ".TopSplit", ".TopWor" })
+        {
+            var parsed = PdmCreateRequest.Parse($"create document {extension} named \"Extension test\"");
+            Check.Equal(extension, parsed?.Extension, "Extension-based creation lost " + extension);
+            Check.Equal("document", parsed?.Kind, "Wrong document route for " + extension);
+        }
+        Check.Equal("project", PdmCreateRequest.Parse("create document .TopPrj named \"Extension project\"")?.Kind, ".TopPrj must use the project route");
         foreach (var text in new[] { "do not " + PartRequest, PartRequest + " and delete the old one", "explain how to create project named \"Example\"", "create part named \"X\" in project \"A\" or \"B\"" })
             Check.True(PdmCreateRequest.Parse(text) == null, "Ambiguous/multi-action intent must use the normal model workflow");
         foreach (var approve in new[] { true, false })
@@ -59,7 +68,7 @@ internal static class PdmFastPathTests
             using var provider = NoInference();
             var previews = 0;
             var session = new ChatSession(provider, contextClient) { ConfirmChangeAsync = (proposal, _) => {
-                Check.Equal("topsolid_create_part_document", (string?)proposal["toolName"], "Use the direct empty-part tool");
+                Check.Equal("topsolid_create_document", (string?)proposal["toolName"], "Use the extension-based document tool");
                 Check.True(proposal["arguments"]?["templateId"] == null, "Plain part must not select a template");
                 previews++; return Task.FromResult(false); } };
             if (scenario == "partialLookup") await Check.ThrowsAsync<InvalidOperationException>(() => session.SendAsync(PartRequest, CancellationToken.None));
@@ -67,6 +76,25 @@ internal static class PdmFastPathTests
             Check.Equal(1, contextClient.Reads, "New creation context should replace two separate native lookups");
             Check.Equal(scenario is "partialLookup" or "busy" ? 0 : 1, previews, "Only incomplete/busy lookup blocks confirmation; missing loaded types must not");
             Check.Equal(0, contextClient.Writes, "Context lookup/decline changed native data");
+        }
+        var currentProjectClient = new CreationFake { CurrentProject = true };
+        using (var provider = NoInference())
+        {
+            var session = new ChatSession(provider, currentProjectClient)
+            {
+                AskUserAsync = (question, _) => Task.FromResult<QuestionAnswer?>(question.Answer("현재프로젝트 파트")),
+                ConfirmChangeAsync = (proposal, _) =>
+                {
+                    Check.Equal("topsolid_create_document", (string?)proposal["toolName"], "Current-project creation must use the generic document tool");
+                    Check.Equal("current-project-live", (string?)proposal["arguments"]?["ownerId"], "Current project ID was not used");
+                    Check.Equal(".TopPrt", (string?)proposal["arguments"]?["extension"], "Current-project part lost its extension");
+                    return Task.FromResult(false);
+                }
+            };
+            var answer = await session.SendAsync("이 프로젝트에 새로운 파트파일 하나 생성해줘", CancellationToken.None);
+            Check.True(answer.Contains("declined", StringComparison.OrdinalIgnoreCase), "Declined current-project creation was not reported");
+            Check.Equal(1, currentProjectClient.Reads, "Current-project fast path should perform one native read");
+            Check.Equal(0, provider.CompletionCount, "Current-project fast path must not invoke inference");
         }
     }
 
@@ -96,16 +124,19 @@ internal static class PdmFastPathTests
     private sealed class CreationFake : IConfirmableMcpClient
     {
         public string Scenario = "";
-        public bool UseContext, UsePartTool;
+        public bool UseContext, UsePartTool, CurrentProject;
         public int Writes, Reads;
         public bool IsConnected => true;
-        public IReadOnlyList<McpToolDefinition> Tools => new[] { "topsolid_list_projects", "topsolid_list_document_summaries", "topsolid_create_project", "topsolid_create_document" }
+        public IReadOnlyList<McpToolDefinition> Tools => new[] { "topsolid_list_projects", "topsolid_list_document_summaries" }
+            .Concat(CurrentProject ? new[] { "topsolid_get_current_project" } : Array.Empty<string>())
+            .Concat(new[] { "topsolid_create_project", "topsolid_create_document" })
             .Concat(UseContext ? new[] { "topsolid_get_document_creation_context" } : Array.Empty<string>())
             .Concat(UsePartTool ? new[] { "topsolid_create_part_document" } : Array.Empty<string>())
             .Select(name => new McpToolDefinition { Name = name, Annotations = new JObject { ["readOnlyHint"] = !name.Contains("create") } }).ToArray();
         public Task<McpToolResult> CallToolAsync(string name, JObject arguments, CancellationToken token)
         {
             Check.True(!name.Contains("create"), "Write used unconfirmed dispatch"); Reads++;
+            if (name == "topsolid_get_current_project") return Task.FromResult(new McpToolResult { StructuredContent = new JObject { ["value"] = "current-project-live" } });
             if (name == "topsolid_get_document_creation_context") return Task.FromResult(new McpToolResult { StructuredContent = new JObject {
                 ["complete"] = Scenario != "partialLookup", ["projectMatches"] = JArray.Parse("[{name:'AI Made This Project',pdmObjectId:'project-live'}]"),
                 ["documentTypes"] = new JArray(), ["readiness"] = new JObject { ["canCreatePdmObjects"] = Scenario != "busy", ["activeCommandName"] = Scenario == "busy" ? "Sketch edit" : null } } });

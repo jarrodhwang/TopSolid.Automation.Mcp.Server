@@ -58,8 +58,10 @@ internal sealed class PagedPreviewSession : IDisposable
             var budget = Math.Min(resources.GpuResidentBytes / 2, resources.CpuResidentBytes / 3);
             var plan = await Task.Run(() => PreviewResidency.Select(source.Chunks, camera, budget), token);
             token.ThrowIfCancellationRequested();
-            // Never reveal a bounding-box/wireframe stand-in as a completed model.
-            if (plan.Proxies.Count > 0) throw new InvalidOperationException("Visible model exceeds the preview residency budget.");
+            // A large model is still useful when only the highest-priority visible
+            // tiles fit the current RAM/VRAM working set. Do not turn the entire
+            // preview into an error merely because other visible tiles are waiting
+            // for a camera move or a smaller resident set.
             var wanted = plan.Detailed.Select(c => c.Id).ToHashSet();
             foreach (var id in resident.Keys.Where(id => !wanted.Contains(id)).ToArray())
             { var model = resident[id]; root.Children.Remove(model); model.Dispose(); resident.Remove(id); }

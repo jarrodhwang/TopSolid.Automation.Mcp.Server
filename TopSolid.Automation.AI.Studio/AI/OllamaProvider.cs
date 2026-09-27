@@ -7,20 +7,32 @@ namespace TopSolid.Automation.AI.Studio.AI;
 
 public sealed class OllamaProvider : IAiProvider
 {
-    private readonly AiHttpClient _http;
+    private readonly AiHttpClient? _http;
+    private readonly OpenAiCompatibleProvider? _openAiCompatible;
     private readonly string _model;
     private readonly bool _fastGptOss;
 
     public OllamaProvider(string serverUrl, string model, HttpMessageHandler? handler = null, TimeSpan? requestTimeout = null, bool fastGptOss = true)
     {
-        _http = new AiHttpClient(EndpointValidator.Validate(serverUrl, "Ollama server URL", allowRemoteHttp: true), null, handler, requestTimeout: requestTimeout);
         _model = model.Trim();
         _fastGptOss = fastGptOss;
+        var endpoint = EndpointValidator.Validate(serverUrl, "Ollama server URL", allowRemoteHttp: true);
+        // Ollama exposes both its native /api/* routes and an OpenAI-compatible
+        // /v1/* surface. Keep native behavior for the root URL, while honoring a
+        // user-supplied /v1 URL instead of turning it into /v1/api/*.
+        if (endpoint.AbsolutePath.TrimEnd('/').EndsWith("/v1", StringComparison.OrdinalIgnoreCase))
+            _openAiCompatible = new OpenAiCompatibleProvider(endpoint.AbsoluteUri, "", _model, handler,
+                requestTimeout: requestTimeout, allowRemoteHttp: true);
+        else
+            _http = new AiHttpClient(endpoint, null, handler, requestTimeout: requestTimeout);
     }
 
     public async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken cancellationToken)
     {
-        var response = await _http.SendAsync(HttpMethod.Get, "api/tags", null, cancellationToken).ConfigureAwait(false);
+        if (_openAiCompatible != null)
+            return await _openAiCompatible.ListModelsAsync(cancellationToken).ConfigureAwait(false);
+
+        var response = await _http!.SendAsync(HttpMethod.Get, "api/tags", null, cancellationToken).ConfigureAwait(false);
         if (response["models"] is not JArray models)
             throw new AiProviderException("Ollama returned an invalid model list; expected a models array.");
         return ProviderJson.ModelNames(models, "name");
@@ -29,6 +41,9 @@ public sealed class OllamaProvider : IAiProvider
     public async Task<AiReply> CompleteAsync(IReadOnlyList<AiMessage> messages,
         IReadOnlyList<McpToolDefinition> tools, CancellationToken cancellationToken)
     {
+        if (_openAiCompatible != null)
+            return await _openAiCompatible.CompleteAsync(messages, tools, cancellationToken).ConfigureAwait(false);
+
         ProviderJson.RequireModel(_model);
         var body = new JObject
         {
@@ -44,7 +59,7 @@ public sealed class OllamaProvider : IAiProvider
         // Gemma 4's native Ollama manifest advertises boolean thinking support.
         // Keep other model families' options unchanged; this switch is reversible.
         if (_fastGptOss && family.Equals("gemma4", StringComparison.OrdinalIgnoreCase)) body["think"] = false;
-        var response = await _http.SendAsync(HttpMethod.Post, "api/chat", body, cancellationToken,
+        var response = await _http!.SendAsync(HttpMethod.Post, "api/chat", body, cancellationToken,
             hasImageAttachments: messages.Any(message => message.Images.Count > 0)).ConfigureAwait(false);
         if (response["message"] is not JObject message || response["done"]?.Type != JTokenType.Boolean ||
             response.Value<bool>("done") != true)
@@ -113,5 +128,9 @@ public sealed class OllamaProvider : IAiProvider
         return result;
     }
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _openAiCompatible?.Dispose();
+        _http?.Dispose();
+    }
 }

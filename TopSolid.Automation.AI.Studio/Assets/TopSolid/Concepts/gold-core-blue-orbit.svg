@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111D2B"/>
+      <stop offset="1" stop-color="#090F18"/>
+    </linearGradient>
+    <linearGradient id="orbit" x1="350" y1="180" x2="500" y2="840" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#31D9F5"/>
+      <stop offset="0.48" stop-color="#087EF0"/>
+      <stop offset="1" stop-color="#135BD6"/>
+    </linearGradient>
+    <radialGradient id="gold" cx="32%" cy="26%" r="80%">
+      <stop offset="0" stop-color="#FFF49B"/>
+      <stop offset="0.42" stop-color="#FFD43B"/>
+      <stop offset="0.78" stop-color="#F6A20B"/>
+      <stop offset="1" stop-color="#D96C08"/>
+    </radialGradient>
+    <linearGradient id="goldFacet" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFBE0" stop-opacity="0.58"/>
+      <stop offset="1" stop-color="#FFD43B" stop-opacity="0.02"/>
+    </linearGradient>
+    <linearGradient id="aiCore" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#B9FBFF"/>
+      <stop offset="1" stop-color="#20BFEF"/>
+    </linearGradient>
+    <clipPath id="orbClip"><circle cx="430" cy="520" r="222"/></clipPath>
+  </defs>
+
+  <rect width="1024" height="1024" fill="#05080D"/>
+  <rect x="34" y="34" width="956" height="956" rx="168" fill="url(#tile)"/>
+
+  <!-- Keep the familiar orbit, opening early at the lower-left. -->
+  <path d="M 430 220 C 650 175 810 275 820 435 C 830 565 705 680 575 725 C 495 753 391 748 315 704"
+        fill="none" stroke="#06101C" stroke-width="98" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 430 220 C 650 175 810 275 820 435 C 830 565 705 680 575 725 C 495 753 391 748 315 704"
+        fill="none" stroke="url(#orbit)" stroke-width="74" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M 437 220 C 650 183 800 280 810 435 C 818 555 696 666 570 711 C 495 737 400 734 329 701"
+        fill="none" stroke="#A9F2FF" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity="0.7"/>
+
+  <circle cx="430" cy="520" r="222" fill="url(#gold)"/>
+  <g clip-path="url(#orbClip)">
+    <path d="M 235 464 C 276 353 383 300 494 304 C 404 370 345 444 323 535 C 303 615 321 687 365 748 C 253 706 191 574 235 464Z"
+          fill="url(#goldFacet)"/>
+    <path d="M 430 298 L 582 389 L 644 531 L 551 675 L 430 742 L 488 520Z"
+          fill="#B95A08" opacity="0.13"/>
+    <path d="M 269 440 C 314 370 382 329 461 323"
+          fill="none" stroke="#FFF8D9" stroke-width="13" stroke-linecap="round" opacity="0.55"/>
+
+    <!-- One bold AI spark remains legible at small icon sizes. -->
+    <path d="M 430 378 L 470 475 L 567 520 L 470 565 L 430 662 L 390 565 L 293 520 L 390 475 Z"
+          fill="url(#aiCore)"/>
+    <path d="M 430 490 L 460 520 L 430 550 L 400 520 Z" fill="#F3AE10"/>
+  </g>
+</svg>

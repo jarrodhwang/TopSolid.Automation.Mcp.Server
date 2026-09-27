@@ -20,7 +20,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             var p = DocumentActionTools.Target(); p["elements"] = Schema.Array(Schema.Element(), 1, 32); p["color"] = ColorSchema();
             register(new ToolDefinition("topsolid_set_entity_colors", "Apply RGB display color to sketches, shapes, surfaces or other color-modifiable elements in ONE confirmed batch. This changes the actual element, not a Color parameter. Face-specific overrides remain unchanged; use color_shape_faces for faces. Does not save.", p,
                 input => a.Modify(input, "color elements", "kernel", (doc, current) => new JObject { ["items"] = new JArray(((JArray)current["elements"]).Select(handle =>
-                    ElementAppearance.Set(TopSolidHost.Elements, a.Element(new JObject { ["element"] = handle.DeepClone() }), current["color"]))) }),
+                    ElementAppearance.Set(TopSolidHost.Elements, a.Element(new JObject { ["element"] = handle.DeepClone() }), current["color"]))) }, EditStage.Modeling, restoreWorkingStage: true),
                 "Entities", new[] { "documentId", "elements", "color" }, false, Api.Concat(EntityBatchReadTools.InfoApi).ToArray(), input => { BatchInput.Elements(input); ElementAppearance.Validate(input); },
                 input => EntityBatchActionTools.Preview(a, input, "elements", false, id => {
                     var row = ElementAppearance.Read(TopSolidHost.Elements, id);
@@ -39,8 +39,8 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
                     }).ToList();
                     foreach (var id in ids) if (!TopSolidHost.Shapes.GetFaceColor(id).Equals(requested)) throw new InvalidOperationException("Face color readback differs; rolling back.");
                     return new JObject { ["operation"] = AutomationValues.Json(operations[0]), ["operations"] = AutomationValues.Json(operations), ["faces"] = AutomationValues.Json(ids), ["color"] = ElementAppearance.Json(requested), ["readBackVerified"] = true };
-                }), "Design3D", new[] { "documentId", "faces", "color" }, false,
-                ApiRefs.Kernel("IShapes.GetFaces", "IShapes.GetFaceColor", "IShapes.CreateColoringOperation", "IElements.Exists", "IElements.IsInvalid", "IElements.IsColorModifiable", "Color"),
+                }, EditStage.Modeling, restoreWorkingStage: true), "Design3D", new[] { "documentId", "faces", "color" }, false,
+                ApiRefs.Kernel("IShapes.GetFaces", "IShapes.GetFaceColor", "IShapes.CreateColoringOperation", "IElements.Exists", "IElements.IsInvalid", "Color"),
                 input => { MutationReferences.Validate(input); ElementAppearance.Validate(input); }, input => {
                     var preview = a.PreviewDocument(input); var ids = FaceIds(a, input); VerifyFaces(ids);
                     preview["faces"] = new JArray(ids.Select(id => new JObject { ["face"] = AutomationValues.Json(id), ["color"] = ElementAppearance.Json(TopSolidHost.Shapes.GetFaceColor(id)) })); return preview;
@@ -54,8 +54,11 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
         private static void VerifyFaces(global::System.Collections.Generic.List<ElementItemId> faces)
         {
             foreach (var group in faces.GroupBy(f => f.ElementId)) {
-                if (!TopSolidHost.Elements.IsColorModifiable(group.Key))
-                    throw new ArgumentException("The face belongs to an unmodifiable shape. Prepare an editable native workpiece before coloring.");
+                // Element color eligibility is unrelated to creating a face
+                // coloring feature. Reject invalid topology, then let the native
+                // operation/readback succeed or roll back the transaction.
+                if (!TopSolidHost.Elements.Exists(group.Key) || TopSolidHost.Elements.IsInvalid(group.Key))
+                    throw new ArgumentException("The face owner is no longer valid. Refresh shape geometry before coloring.");
                 var known = TopSolidHost.Shapes.GetFaces(group.Key);
                 if (group.Any(f => !known.Contains(f))) throw new ArgumentException("A face handle is not present on its shape. Refresh shape geometry before coloring.");
             }

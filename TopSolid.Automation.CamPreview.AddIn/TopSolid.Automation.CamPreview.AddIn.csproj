@@ -5,6 +5,8 @@
     <TopSolidAutomationDirectory Condition="'$(TopSolidAutomationDirectory)' == ''">$(ProgramW6432)\TOPSOLID\TopSolid 7.20\bin</TopSolidAutomationDirectory>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="..\TopSolid.Automation.Mcp.Server.AddIn\Automation\CamNativeValueCodec.cs" Link="CamNativeValueCodec.cs" />
+    <Reference Include="$(TopSolidAutomationDirectory)\TopSolid.Cam.NC.Kernel.Automating.dll;$(TopSolidAutomationDirectory)\TopSolid.Cam.NC.Kernel.DB.dll;$(TopSolidAutomationDirectory)\TopSolid.Cam.NC.Kernel.Common.dll;$(TopSolidAutomationDirectory)\TopSolid.Cam.NC.Kernel.TX.dll;$(TopSolidAutomationDirectory)\TopSolid.Kernel.DB.D3.dll;$(TopSolidAutomationDirectory)\TopSolid.Kernel.DB.D3.Shapes.dll"><Private>false</Private></Reference>
     <Reference Include="$(TopSolidAutomationDirectory)\TopSolid.Kernel.SX.NetStandard.dll"><Private>false</Private></Reference>
     <Reference Include="$(TopSolidAutomationDirectory)\TopSolid.Kernel.SX.dll;$(TopSolidAutomationDirectory)\TopSolid.Kernel.TX.dll;$(TopSolidAutomationDirectory)\TopSolid.Kernel.MX.dll;$(TopSolidAutomationDirectory)\TopSolid.Kernel.G.dll;$(TopSolidAutomationDirectory)\TopSolid.Kernel.GR.dll;$(TopSolidAutomationDirectory)\TopSolid.Kernel.G.D3.Shapes.dll;$(TopSolidAutomationDirectory)\TopSolid.Kernel.DB.dll;$(TopSolidAutomationDirectory)\TopSolid.Kernel.Automating.dll;$(TopSolidAutomationDirectory)\TopSolid.Kernel.Automating.Host.dll"><Private>false</Private></Reference>
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />

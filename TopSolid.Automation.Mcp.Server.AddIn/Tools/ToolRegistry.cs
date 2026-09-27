@@ -67,11 +67,13 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             EntityDetailsTools.Register(automation, Register);
             DocumentPropertyTools.Register(automation, Register);
             CamDetailTools.Register(automation, Register);
+            CamParameterSelectionTools.Register(automation, Register);
             NcDetailsTools.Register(automation, Register);
             CamNcActionTools.Register(automation, Register);
             DraftingDetailsTools.Register(automation, Register);
             CaeDetailsTools.Register(automation, Register);
             DocumentActionTools.Register(automation, Register);
+            NamedDocumentActionTools.Register(automation, Register);
             PdmActionTools.Register(automation, Register);
             PdmCreationContextTools.Register(automation, Register);
             EntityActionTools.Register(automation, Register);
@@ -172,11 +174,12 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             // System/status and local reference tools are deliberately usable
             // before a TopSolid connection exists; they report availability or
             // read the bundled corpus themselves.
-            if (hostVersion == null || string.Equals(tool.Category, "System", StringComparison.OrdinalIgnoreCase)) return null;
+            if (hostVersion == null || tool.Offline || string.Equals(tool.Category, "System", StringComparison.OrdinalIgnoreCase)) return null;
             var connected = hostVersion();
             if (TopSolidVersionSupport.IsAtLeast(connected, tool.MinimumTopSolidVersion)) return null;
-            var minimum = TopSolidVersionSupport.Display(tool.MinimumTopSolidVersion);
-            var actual = TopSolidVersionSupport.Display(connected);
+            var patchFloor = tool.MinimumTopSolidVersion % 1000000 != 0;
+            var minimum = patchFloor ? TopSolidVersionSupport.DisplayFull(tool.MinimumTopSolidVersion) : TopSolidVersionSupport.Display(tool.MinimumTopSolidVersion);
+            var actual = patchFloor ? TopSolidVersionSupport.DisplayFull(connected) : TopSolidVersionSupport.Display(connected);
             return new JObject
             {
                 ["unsupportedVersion"] = true,

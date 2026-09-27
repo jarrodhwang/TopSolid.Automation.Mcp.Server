@@ -1,6 +1,8 @@
 # Studio CAM face preview add-in
 
-Read-only native display bridge, protocol 1. This DLL is loaded **inside TopSolid**, separately from the MCP executable. It reads existing face facets and native identities on TopSolid's UI thread. Occurrence coordinates use the native definition-to-document transform. It never starts a modification, regenerates geometry, colors, executes a method, saves, or invokes an arbitrary command.
+Native display and typed CAM parameter bridge, protocol 1. This DLL is loaded **inside TopSolid**, separately from the MCP executable. It reads face facets and parameter metadata on TopSolid's UI thread. Occurrence coordinates use the native definition-to-document transform. The face-preview request remains read-only.
+
+CAM parameter requests accept a fixed set of geometry adapters: face, edge, shape, point, direction, axis, plane and frame, plus supported native lists. Studio asks the operator through `IUser.Ask*`, stages the result, and requires the existing change review before applying it. The bridge checks the exact parameter, native type, editability, document identity and previous-value fingerprint. Applying geometry requires an existing Automation modification scope; native readback failure causes the MCP server to roll back. No arbitrary CLR type, executable command or file path can be submitted. It does not save or calculate toolpaths.
 
 TopSolid's external add-in loader requires a valid **TOPSOLID registration certificate for this add-in**. This is not the customer's product license or an AI API key. GetRegistrationCertificate reads `StudioCamPreview.registration.xml` beside this DLL. The application does not generate a certificate or bypass the host loader. Without registration/loading, Studio reports exact face preview unavailable and prevents applying an unverified preview.
 

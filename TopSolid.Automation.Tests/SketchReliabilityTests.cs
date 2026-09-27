@@ -40,7 +40,8 @@ internal static class SketchReliabilityTests
             : new AiReply { Content = "Use the ordinary sketch tools." }) };
         var ordinarySession = new ChatSession(sectionProvider, unrequestedSection) { ConfirmChangeAsync = (_, _) => throw new InvalidOperationException("Unrequested section reached confirmation") };
         await ordinarySession.SendAsync("Draw a rectangle sketch", CancellationToken.None);
-        Check.Equal(0, unrequestedSection.Previews, "Model prepared a section without an explicit request");
+        Check.Equal(1, unrequestedSection.Previews, "Selected section did not use ordinary preview validation");
+        Check.True(sectionProvider.Requests[0][0].Content.Contains("only explicit requests permit section tools"), "Section intent guidance was lost");
         Check.Equal(0, unrequestedSection.Writes, "Model executed a section without an explicit request");
         var metrics = OllamaProvider.Metrics(JObject.Parse("{load_duration:1000000000,prompt_eval_duration:2000000000,eval_duration:500000000,total_duration:3500000000,prompt_eval_count:1200,eval_count:40}"), "gemma4:e4b");
         Check.Equal(1.0, (double)metrics["load_seconds"]!, "Ollama nanoseconds were not converted correctly");
@@ -50,33 +51,19 @@ internal static class SketchReliabilityTests
 
     internal static void VerifyCatalog(McpToolDefinition[] catalog)
     {
-        const string request = "인공지능 테스트2026 프로젝트 테스트파트에 하트 스케치를 그려줘";
-        var local = new ToolExposure(catalog, request, compact: true);
-        Check.True(local.Active.Any(t => t.Name == "topsolid_create_heart_sketch") && local.Active.Any(t => t.Name == "topsolid_get_modeling_context"), "Heart workflow requires avoidable discovery rounds");
-        Check.True(!local.Active.Any(t => t.Name is "topsolid_create_sketches2d" or "topsolid_create_sketch_profiles"), "Local heart request includes redundant generic geometry schemas");
+        var local = new ToolExposure(catalog, compact: true);
         Check.True(local.Active.Length <= 10, "Local initial tool budget exceeded");
-        Check.True(!local.Catalog.Contains("topsolid_delete_elements"), "Local prompt retransmits full tool catalog");
+        Check.True(local.Catalog.Contains("topsolid_create_heart_sketch"), "Local model lost exact-name discovery");
         Check.True(!local.Select(JObject.Parse("{category:'Sketch2D'}")).IsError, "Local category discovery failed");
-        Check.True(!local.Select(JObject.Parse("{names:['topsolid_create_sketches2d']}")).IsError && local.Active.Any(t => t.Name == "topsolid_create_sketches2d"), "Advanced associative sketch tools became inaccessible");
-        var extrusion = new ToolExposure(catalog, "그 스케치를 돌출 시켜줘 100mm", compact: true);
-        Check.True(extrusion.Active.Any(t => t.Name == "topsolid_extrude_sketch"), "Extrusion cannot access original sketch directly");
-        Check.True(!extrusion.Active.Any(t => t.Name == "topsolid_list_sketch2d_sections"), "Extrusion still encourages unnecessary section discovery");
-        foreach (var text in new[] { "Create a red cylinder", "Draw a slot sketch", "Create a sketch without sections", "Create a sketch, no sketch section", "Do not create a sketch section", "섹션은 만들지 마" }) {
-            var ordinary = new ToolExposure(catalog, text);
-            Check.True(!ordinary.Active.Any(t => t.Name == "topsolid_create_sketch_section") && !ordinary.Catalog.Contains("topsolid_create_sketch_section"), "Ordinary drawing exposed a section action: " + text);
-            Check.True(ordinary.Select(JObject.Parse("{names:['topsolid_create_sketch_section']}")).IsError, "Model could load an unrequested section action");
+        foreach (var name in new[] { "topsolid_create_heart_sketch", "topsolid_get_modeling_context", "topsolid_create_sketches2d",
+            "topsolid_extrude_sketch", "topsolid_create_sketch_section" })
+        {
+            Check.True(!local.Select(new JObject { ["names"] = new JArray(name) }).IsError, "Registered sketch workflow unavailable: " + name);
+            Check.True(local.Active.Any(t => t.Name == name), "Selected sketch schema missing: " + name);
         }
-        foreach (var text in new[] { "Create a sketch section from these profiles", "이 스케치에 섹션을 생성해줘" }) {
-            var explicitSection = new ToolExposure(catalog, text, compact: true);
-            Check.True(explicitSection.Active.Any(t => t.Name == "topsolid_create_sketch_section"), "Explicit section request lost its separate tool");
-        }
-        var current = new ToolExposure(catalog, "Create a section\nDo not create sections", currentRequest: "Create a section");
-        Check.True(current.Active.Any(t => t.Name == "topsolid_create_sketch_section"), "Old section preferences overrode an explicit current request");
-        current = new ToolExposure(catalog, "Create a cylinder\nCreate a section", currentRequest: "Create a cylinder");
-        Check.True(!current.Catalog.Contains("topsolid_create_sketch_section"), "Old section request leaked permission into ordinary modeling");
-        var rotatedHeart = new ToolExposure(catalog, request + " 회전 0도. 섹션은 만들지 마. 저장은 하지 마.", compact: true);
-        Check.True(!rotatedHeart.Active.Any(t => t.Name is "topsolid_revolve_sketch" or "topsolid_save_documents" or "topsolid_create_part_document"), "Sketch rotation/negative instructions inflated the local schema set with unwanted actions");
-        Check.True(ModelInstructions.Build(local.Active, local.Catalog, true).Length < 6000, "Task instructions expanded beyond the local budget");
+        Check.True(local.Active.Single(t => t.Name == "topsolid_create_sketch_section").RequiresConfirmation, "Section discovery bypassed confirmation");
+        Check.True(ModelInstructions.Build(local.Active, local.Catalog, true).Contains("only explicit requests permit section tools"),
+            "Model lost the ordinary sketch/section distinction");
     }
 
     private sealed class InvalidPreview(string toolName = "topsolid_create_contour2d") : IConfirmableMcpClient

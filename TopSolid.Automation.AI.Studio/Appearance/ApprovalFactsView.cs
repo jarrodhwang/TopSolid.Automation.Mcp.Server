@@ -69,27 +69,28 @@ internal static class ApprovalFactsView
         return FriendlyResponsePresenter.Render(value);
     }
 
-    internal static FrameworkElement Create(JToken values, bool friendly = true)
+    internal static FrameworkElement Create(JToken values, bool friendly = true, bool large = false)
     {
         var rows = new StackPanel();
         foreach (var fact in Flatten(values, friendly: friendly))
         {
             if (fact.Heading)
             {
-                var heading = new TextBlock { Text = fact.Label, FontSize = 13, FontWeight = FontWeights.SemiBold,
+                var heading = new TextBlock { Text = fact.Label, FontSize = large ? 16 : 13, FontWeight = FontWeights.SemiBold,
                     Margin = new Thickness(0, 14, 0, 4), TextWrapping = TextWrapping.Wrap };
                 heading.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush"); rows.Children.Add(heading);
                 continue;
             }
             var grid = new Grid { Margin = new Thickness(0, 3, 0, 3) };
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star), MaxWidth = 210 });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(2, GridUnitType.Star), MaxWidth = large ? 260 : 210 });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(3, GridUnitType.Star) });
-            var label = new TextBlock { Text = fact.Label, FontSize = 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 5, 16, 5) };
+            var label = new TextBlock { Text = fact.Label, FontSize = large ? 14 : 12, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 16, 6) };
             label.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
             grid.Children.Add(label);
             var text = new TextBox { Text = fact.Value, IsReadOnly = true, TextWrapping = TextWrapping.Wrap,
-                BorderThickness = new Thickness(0), Background = Brushes.Transparent, FontSize = 13,
-                Padding = new Thickness(0, 4, 0, 4), MinWidth = 0 };
+                BorderThickness = new Thickness(0), Background = Brushes.Transparent,
+                Padding = new Thickness(0, large ? 6 : 4, 0, large ? 6 : 4), MinWidth = 0,
+                FontSize = large ? 16 : 13, IsTabStop = false, Focusable = false, Cursor = System.Windows.Input.Cursors.Arrow };
             text.SetResourceReference(Control.ForegroundProperty, "TextBrush");
             AutomationProperties.SetName(text, fact.Label);
             Grid.SetColumn(text, 1); grid.Children.Add(text);

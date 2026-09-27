@@ -9,7 +9,21 @@ internal static class PreviewTarget
     internal static JObject? FromProposal(JObject proposal) => FromValue(proposal["target"]) ?? FromValue(proposal["arguments"]);
     internal static JObject? FromChoice(JObject receipt, string kind)
     {
-        if (kind is "project" or "library" or "option") return null;
+        if (kind is "project" or "library" or "folder" or "option") return null;
+        // A PDM document row may expose only its PDM identity when its
+        // revision is not loaded. Keep that identity for an explicit
+        // notLoaded response instead of falling back to the parent listing.
+        if (kind == "document" && receipt["value"] is JObject documentRow)
+        {
+            if (documentRow["documentId"]?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string?)documentRow["documentId"]))
+                return new JObject { ["documentId"] = documentRow["documentId"]!.DeepClone() };
+            var pdm = documentRow["pdmObjectId"] ?? documentRow["objectId"];
+            if (pdm?.Type == JTokenType.String && !string.IsNullOrWhiteSpace((string?)pdm))
+                return new JObject { ["pdmObjectId"] = pdm.DeepClone() };
+            // Keep support for named document wrappers while still refusing
+            // to use the parent scope from sourceArguments.
+            return FromValue(documentRow);
+        }
         if (kind == "tool" || (string?)receipt["sourceTool"] == "topsolid_list_cam_tools")
         {
             // The tool's owner is the machining document, never the tool preview target.

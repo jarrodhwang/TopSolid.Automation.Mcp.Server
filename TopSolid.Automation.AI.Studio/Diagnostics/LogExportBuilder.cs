@@ -179,6 +179,8 @@ public static class LogExportBuilder
             ["content"] = message.Content
         };
         if (message.ToolCallId != null) output["toolCallId"] = message.ToolCallId;
+        if (message.IsApplicationFeedback) output["isApplicationFeedback"] = true;
+        if (message.UserIntent != null) output["userIntent"] = message.UserIntent;
         if (message.ToolName != null) output["toolName"] = message.ToolName;
         if (message.Thinking != null) output["thinking"] = message.Thinking;
         if (message.ProviderContent != null) output["providerContent"] = message.ProviderContent.DeepClone();

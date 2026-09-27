@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -12,10 +13,12 @@ using Newtonsoft.Json.Linq;
 using TopSolid.Automation.AI.Studio.Appearance;
 using TopSolid.Automation.AI.Studio.Localization;
 using TopSolid.Automation.AI.Studio.Mcp;
+using TopSolid.Automation.AI.Studio.Settings;
+using TopSolid.Automation.Mcp.Contracts;
 
 namespace TopSolid.Automation.AI.Studio.Preview;
 
-/// <summary>Native WPF/Direct3D viewport. Frozen surfaces, bounded screen-width edges, no render timer or CAD hit testing.</summary>
+/// <summary>Native WPF/Direct3D viewport. Face-review mode keeps native face meshes addressable for picking.</summary>
 internal sealed partial class GraphicPreviewPane : Border, IDisposable
 {
     private readonly IGraphicPreviewClient? client;
@@ -26,9 +29,13 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
     private readonly Viewport3D viewport = new() { IsHitTestVisible = false, ClipToBounds = false };
     private readonly ModelVisual3D solid = new(), edges = new();
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, FontSize = 14, Margin = new Thickness(30) };
+    private readonly TextBlock title = new() { FontSize = 14, FontWeight = FontWeights.SemiBold };
     private readonly TextBlock caption = new() { TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 13, Margin = new Thickness(0, 5, 0, 0) };
     private readonly TextBlock hint = new() { FontSize = 11, TextWrapping = TextWrapping.Wrap };
+    private FrameworkElement? interactionFooter;
     private readonly ProgressBar progress = new() { Height = 3, Minimum = 0, Maximum = 100, Visibility = Visibility.Collapsed };
+    private readonly DispatcherTimer previewProgressTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly Stopwatch previewStopwatch = new();
     private readonly ComboBox mode = new() { MinWidth = 130, FontSize = 12, Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly ViewportCompass compass = new() { IsHitTestVisible = false };
     private readonly Button refresh;
@@ -49,9 +56,13 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
     private long generation;
     private GpuPreviewRenderer? gpu;
     private bool gpuAttempted;
+    private bool forceFacePicking, pendingFaceClick, faceClickMoved;
+    private Point faceClickOrigin;
+    private Dictionary<GeometryModel3D, string> facePickTargets = new();
     private string? cachedDocument;
     private string cachedCaption = "", cachedHint = "";
     private ToolpathPreviewScene? toolpathScene;
+    private Rect3D? colorBounds;
     private readonly ModelVisual3D toolpathVisual = new();
     private readonly EventHandler themeChanged;
     private readonly TextBlock pathStatus = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, Foreground = Brushes.White,
@@ -61,13 +72,22 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
     private readonly PerspectiveCamera perspectiveCamera = new() { UpDirection = new Vector3D(0, 0, 1), FieldOfView = 35 };
     private bool perspectiveMode;
     private double perspectiveDistance = 400;
+    private bool previewBusy;
+    private double previewFraction;
+    private Task reloadTask = Task.CompletedTask;
+    private string previewStageKey = "Preview.Stage.Loading";
     internal PreviewScene? Scene { get; private set; }
+    internal event Action<string?>? FacePicked;
     internal bool IsPerspective => perspectiveMode;
     internal string StatusText => status.Text;
-    internal bool IsLoading => progress.IsIndeterminate;
+    // Determinate progress is still an active load. Keep this separate from
+    // the visual indeterminate/determinate mode so callers cannot observe a
+    // partially built scene as complete.
+    internal bool IsLoading => previewBusy || progress.IsIndeterminate;
     internal bool IsScenePresented => Scene != null && loadingCover.Visibility == Visibility.Collapsed;
     internal int ToolpathSegments => toolpathScene?.Segments ?? 0;
     internal string ToolpathStatus => pathStatus.Text;
+    private bool HasPreviewGeometry => Scene != null || colorBounds.HasValue;
 
     internal GraphicPreviewPane(IGraphicPreviewClient? client, JObject? target, JObject? proposal = null, bool localOnly = false)
     {
@@ -78,6 +98,7 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
         this.proposal = proposal != null && ProposalGeometry.Supports(proposal) ? (JObject)proposal.DeepClone() : null;
         themeChanged = (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.DataBind, new Action(UpdateGpuBackground));
         TopSolidTheme.Changed += themeChanged;
+        previewProgressTimer.Tick += (_, _) => UpdatePreviewProgressText();
         CornerRadius = new CornerRadius(3); BorderThickness = new Thickness(1); MinHeight = 270;
         SetResourceReference(BackgroundProperty, "SurfaceBrush"); SetResourceReference(BorderBrushProperty, "BorderBrush");
         var root = new Grid(); root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -87,7 +108,7 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
         actions.Children.Add(mode); actions.Children.Add(Command("document", "Preview.OpenFile", async () => await OpenLocalPreviewAsync()));
         refresh = Command("refresh", "Preview.Refresh", async () => await ReloadAsync()); actions.Children.Add(refresh); header.Children.Add(actions);
         if (localOnly) actions.Visibility = Visibility.Collapsed;
-        var titles = new StackPanel(); var title = new TextBlock { Text = StudioStrings.Get("Preview.Title"), FontSize = 14, FontWeight = FontWeights.SemiBold };
+        var titles = new StackPanel(); title.Text = StudioStrings.Get("Preview.Title");
         title.SetResourceReference(TextBlock.ForegroundProperty, "TextBrush"); caption.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush");
         titles.Children.Add(title); titles.Children.Add(caption); header.Children.Add(titles);
         var toolbar = DialogLayout.Toolbar(header); toolbar.Padding = new Thickness(10, 7, 10, 7); root.Children.Add(toolbar);
@@ -105,23 +126,35 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
         AutomationProperties.SetName(input, StudioStrings.Get("Preview.Title")); AutomationProperties.SetHelpText(input, StudioStrings.Get("Preview.Controls"));
         input.MouseDown += (_, e) =>
         {
-            if (Scene == null) return;
-            if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2) { Fit(); e.Handled = true; return; }
-            if (!BeginDrag(e.ChangedButton, Keyboard.Modifiers, e.GetPosition(input))) return;
+            if (!HasPreviewGeometry) return;
+            if (e.ChangedButton == MouseButton.Left && e.ClickCount == 2) { pendingFaceClick = false; Fit(); e.Handled = true; return; }
+            var position = e.GetPosition(input);
+            pendingFaceClick = facePickTargets.Count > 0 && e.ChangedButton == MouseButton.Left && e.ClickCount == 1 && Keyboard.Modifiers == ModifierKeys.None;
+            faceClickMoved = false; faceClickOrigin = position;
+            if (!BeginDrag(e.ChangedButton, Keyboard.Modifiers, position)) { pendingFaceClick = false; return; }
             input.Focus();
             if (!input.CaptureMouse()) CancelDrag();
             e.Handled = true;
         };
         input.MouseMove += (_, e) =>
         {
-            MoveDrag(e.GetPosition(input));
+            var position = e.GetPosition(input);
+            if (pendingFaceClick && (position - faceClickOrigin).Length > 4) faceClickMoved = true;
+            MoveDrag(position);
         };
-        input.MouseUp += (_, e) => { if (EndDrag(e.ChangedButton)) e.Handled = true; };
-        input.LostMouseCapture += (_, _) => CancelDrag();
+        input.MouseUp += (_, e) =>
+        {
+            var selectFace = pendingFaceClick && !faceClickMoved && e.ChangedButton == MouseButton.Left;
+            var position = e.GetPosition(viewport);
+            pendingFaceClick = false;
+            if (EndDrag(e.ChangedButton)) e.Handled = true;
+            if (selectFace) PickFace(position);
+        };
+        input.LostMouseCapture += (_, _) => { pendingFaceClick = false; CancelDrag(); };
         input.MouseWheel += (_, e) => { Zoom(Math.Exp(-e.Delta / 1000d)); e.Handled = true; };
         input.KeyDown += (_, e) =>
         {
-            if (Scene == null) return;
+            if (!HasPreviewGeometry) return;
             if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift))
             {
                 var shortcutView = e.Key switch { Key.T => "top", Key.F => "front", Key.L => "left", Key.R => "right", _ => null };
@@ -132,6 +165,7 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
                 case Key.Left: Orbit(-.12, 0); break; case Key.Right: Orbit(.12, 0); break;
                 case Key.Up: Orbit(0, -.12); break; case Key.Down: Orbit(0, .12); break;
                 case Key.Add: case Key.OemPlus: Zoom(.85); break; case Key.Subtract: case Key.OemMinus: Zoom(1.15); break;
+                case Key.Escape when facePickTargets.Count > 0: FacePicked?.Invoke(null); break;
                 case Key.F: Fit(); break; case Key.Home: SetView("iso"); break; default: return;
             }
             e.Handled = true;
@@ -158,7 +192,7 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
         canvas.Children.Add(pathStatus);
         var footer = new DockPanel();
         hint.SetResourceReference(TextBlock.ForegroundProperty, "MutedTextBrush"); footer.Children.Add(hint);
-        var footerBar = DialogLayout.Footer(footer); footerBar.Padding = new Thickness(10, 7, 10, 7); Grid.SetRow(footerBar, 2); root.Children.Add(footerBar); Child = root;
+        var footerBar = DialogLayout.Footer(footer); interactionFooter = footerBar; footerBar.Padding = new Thickness(10, 7, 10, 7); Grid.SetRow(footerBar, 2); root.Children.Add(footerBar); Child = root;
         if (this.proposal != null) mode.Items.Add(StudioStrings.Get("Preview.Proposed"));
         mode.Items.Add(StudioStrings.Get("Preview.Current")); mode.SelectedIndex = 0;
         mode.Visibility = this.proposal == null ? Visibility.Collapsed : Visibility.Visible;
@@ -166,12 +200,16 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
         Loaded += async (_, _) =>
         {
             if (disposed) return;
-            if (!gpuAttempted && RenderOptions.ProcessRenderMode != System.Windows.Interop.RenderMode.SoftwareOnly)
+            if (!forceFacePicking && !gpuAttempted && RenderOptions.ProcessRenderMode != System.Windows.Interop.RenderMode.SoftwareOnly)
             {
                 gpuAttempted = true;
                 try
                 {
-                    gpu = new GpuPreviewRenderer(); canvas.Children.Insert(0, gpu.View);
+                    var graphics = GraphicsPreferences.Current;
+                    if (graphics.Api is "direct3d12" or "vulkan")
+                        App.DiagnosticLog.Write("warning", "preview.backendFallback",
+                            $"Requested {graphics.Api}; current WPF viewport backend supports Direct3D 11, so Direct3D 11 was selected.");
+                    gpu = new GpuPreviewRenderer(graphics.Quality); canvas.Children.Insert(0, gpu.View);
                     UpdateGpuBackground();
                     App.DiagnosticLog.Write("info", "preview.adapter", "Direct3D 11 preview device created.", gpu.DeviceInfo());
                     gpu.Failed += () => Dispatcher.BeginInvoke(new Action(UseWpfFallback));
@@ -182,15 +220,27 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
             }
             App.DiagnosticLog.Write("info", "preview.rendering", "WPF Direct3D preference; capability does not identify the active adapter.",
                 new JObject { ["renderPreference"] = RenderOptions.ProcessRenderMode.ToString(), ["hardwareCapabilityTier"] = RenderCapability.Tier >> 16 });
-            if (!localOnly) await ReloadAsync(); else if (Scene != null) ShowScene(Scene, false);
+            if (!localOnly)
+            {
+                reloadTask = ReloadAsync();
+                await reloadTask;
+            }
+            else if (Scene != null) ShowScene(Scene, false);
         };
-        canvas.SizeChanged += (_, _) => { if (Scene != null) Fit(); else UpdateCamera(); };
+        canvas.SizeChanged += (_, _) => { if (HasPreviewGeometry) Fit(); else UpdateCamera(); };
         SetMessage("Preview.Choose");
+    }
+
+    // Compact PDM browsing does not need the repeated viewport instructions;
+    // keep the footer available to richer preview dialogs.
+    internal void SetInteractionFooterVisible(bool visible)
+    {
+        if (interactionFooter != null) interactionFooter.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     internal bool BeginDrag(MouseButton button, ModifierKeys modifiers, Point position)
     {
-        if (Scene == null || drag != PreviewDrag.None) return false;
+        if (!HasPreviewGeometry || drag != PreviewDrag.None) return false;
         var gesture = PreviewNavigation.Gesture(button, modifiers);
         if (gesture == PreviewDrag.None) return false;
         drag = gesture; dragButton = button; lastPointer = position;
@@ -198,7 +248,7 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
     }
     internal void MoveDrag(Point position)
     {
-        if (drag == PreviewDrag.None || Scene == null) return;
+        if (drag == PreviewDrag.None || !HasPreviewGeometry) return;
         var delta = position - lastPointer; lastPointer = position;
         if (drag == PreviewDrag.Pan) Pan(delta.X, delta.Y);
         else { var orbit = PreviewNavigation.OrbitDelta(delta); Orbit(orbit.Horizontal, orbit.Vertical); }
@@ -249,28 +299,60 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
         return button;
     }
 
-    internal void SetTarget(JObject? next)
+    internal void SetTarget(JObject? next) => _ = SetTargetAsync(next);
+
+    // Selection callers use the task to keep the owning dialog alive until the
+    // requested document has reached a terminal preview state (ready,
+    // unavailable, or failed). The preview itself remains read-only.
+    internal Task SetTargetAsync(JObject? next)
     {
-        if (JToken.DeepEquals(next, target)) return;
+        if (JToken.DeepEquals(next, target)) return reloadTask;
         target = (JObject?)next?.DeepClone();
-        if (IsLoaded) _ = ReloadAsync(debounce: true);
+        reloadTask = IsLoaded ? ReloadAsync(debounce: true) : Task.CompletedTask;
+        return reloadTask;
     }
 
+    private bool localSceneOnly;
+    internal void UseApiGeometryBounds()
+    {
+        localSceneOnly = true; refresh.Visibility = Visibility.Collapsed;
+        title.Text = StudioStrings.Get("Color.BoundsPreview"); caption.Text = StudioStrings.Get("Color.BoundsPreview");
+        hint.Text = StudioStrings.Get("Color.BoundsPreviewHint"); loadingCover.Visibility = Visibility.Collapsed;
+    }
     internal async Task ReloadAsync(bool debounce = false)
     {
+        if (localSceneOnly) return;
         if (disposed) return;
         var current = ++generation; loading?.Cancel(); loading?.Dispose(); loading = new CancellationTokenSource(); var token = loading.Token;
         // Selection changes only replace the overlay. Keep disk-backed tiles and the camera alive too.
-        var reuse = debounce && IsScenePresented && cachedDocument != null && (string?)target?["documentId"] == cachedDocument;
+        // Operation/toolpath changes must keep the already-exported document
+        // scene even while a previous toolpath request is showing its loading
+        // cover. IsScenePresented is intentionally false during that request;
+        // using it here would clear the model and export it again.
+        var reuse = debounce && Scene != null && cachedDocument != null && (string?)target?["documentId"] == cachedDocument;
         if (!reuse) ClearScene(); else { ClearToolpath(); SetBusy(false); }
         SetBusy(false); refresh.IsEnabled = true;
         var proposed = proposal != null && mode.SelectedIndex == 0;
+        App.DiagnosticLog.Write("info", "preview.load.started", data: new JObject
+        {
+            ["generation"] = current,
+            ["proposed"] = proposed,
+            ["debounced"] = debounce,
+            ["reuse"] = reuse,
+            ["hasTarget"] = target != null,
+            ["targetDocumentId"] = (string?)target?["documentId"],
+            ["cachedDocumentId"] = cachedDocument,
+            ["sceneBeforeLoad"] = Scene != null,
+            ["scenePresentedBeforeLoad"] = IsScenePresented,
+            ["hasGpu"] = gpu != null
+        });
         caption.Text = StudioStrings.Get(proposed ? "Preview.Proposed" : "Preview.DocumentContext");
         hint.Text = StudioStrings.Get(proposed ? "Preview.ProposedHint" : "Preview.ContextHint") + "\n" + StudioStrings.Get("Preview.MouseHint");
         if (!proposed && target == null) { SetMessage("Preview.Choose"); return; }
         if (!proposed && client == null) { SetMessage("Preview.unavailable"); return; }
         if (!reuse) SetMessage("Preview.Loading"); SetBusy(true);
         var requested = (JObject?)target?.DeepClone();
+        var scenePresented = false;
         try
         {
             if (debounce) await Task.Delay(180, token);
@@ -322,9 +404,23 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
                 }
             }
             if (disposed || current != generation) return;
-            if (!reuse) { ShowScene(scene); await PresentCompleteSceneAsync(current, token); }
-            else { status.Visibility = Visibility.Collapsed; compass.Visibility = Visibility.Visible; }
+            if (!reuse)
+            {
+                ReportPreviewProgress(current, new PreviewLoadProgress("Preview.Stage.Render", .98));
+                ShowScene(scene); await PresentCompleteSceneAsync(current, token);
+                ReportPreviewProgress(current, new PreviewLoadProgress("Preview.Stage.Render", 1));
+                scenePresented = true;
+            }
+            else { status.Visibility = Visibility.Collapsed; compass.Visibility = Visibility.Visible; scenePresented = true; }
             if (!proposed && requested?["operation"] is JObject operation) await LoadToolpath(operation, current, token);
+            App.DiagnosticLog.Write("info", "preview.load.completed", data: new JObject
+            {
+                ["generation"] = current,
+                ["proposed"] = proposed,
+                ["triangles"] = scene.Triangles,
+                ["paged"] = pagedPreview != null,
+                ["residentTiles"] = pagedPreview?.ResidentCount ?? 0
+            });
         }
         catch (OperationCanceledException) { }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or TimeoutException or InvalidOperationException or ArgumentException or JsonException or OverflowException or FormatException)
@@ -332,7 +428,31 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
             App.DiagnosticLog.WriteException("preview.load", error, "Preview loading failed.");
             if (!disposed && current == generation) SetMessage("Preview.unavailable");
         }
-        finally { if (!disposed && current == generation) { SetBusy(false); refresh.IsEnabled = true; } }
+        finally
+        {
+            if (!disposed && current == generation)
+            {
+                SetBusy(false);
+                // The progress timer owns the loading cover while work is in
+                // flight. Re-assert the terminal visual state after stopping it,
+                // otherwise a timer tick racing the first frame can put the cover
+                // back over an already rendered model.
+                if (scenePresented && Scene != null)
+                {
+                    loadingCover.Visibility = Visibility.Collapsed;
+                    status.Visibility = Visibility.Collapsed;
+                    compass.Visibility = Visibility.Visible;
+                }
+                refresh.IsEnabled = true;
+            }
+            App.DiagnosticLog.Write("info", "preview.load.finished", data: new JObject
+            {
+                ["generation"] = current,
+                ["isCurrent"] = current == generation,
+                ["isLoading"] = IsLoading,
+                ["scenePresented"] = IsScenePresented
+            });
+        }
     }
 
     internal void ShowScene(PreviewScene scene, bool fit = true)
@@ -341,6 +461,54 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
         if (gpu != null) { gpu.Show(scene); gpu.SetEdges(showEdges); solid.Content = null; AttachStreaming(); }
         if (!IsLoading) { status.Visibility = Visibility.Collapsed; loadingCover.Visibility = Visibility.Collapsed; compass.Visibility = Visibility.Visible; }
         AutomationProperties.SetHelpText(this, StudioStrings.Get("Preview.Controls")); if (fit) Fit(); else UpdateCamera();
+    }
+
+    internal void EnableFacePicking()
+    {
+        forceFacePicking = true;
+        viewport.IsHitTestVisible = true;
+        input.ToolTip = StudioStrings.Get("Color.ClickFace");
+        AutomationProperties.SetHelpText(input, StudioStrings.Get("Color.ClickFace"));
+        if (gpu is { } renderer)
+        {
+            canvas.Children.Remove(renderer.View); renderer.Dispose(); gpu = null;
+            viewport.Visibility = Visibility.Visible;
+        }
+    }
+
+    internal void ShowColorFaces(CamFaceGeometry geometry, CamColorPlan plan, string? selectedFaceKey, bool fit)
+    {
+        EnableFacePicking();
+        ClearToolpath();
+        showEdges = true;
+        var scene = geometry.Scene(plan, selectedFaceKey, out var hitTargets);
+        facePickTargets = hitTargets;
+        ShowScene(scene, fit);
+    }
+
+    internal void ShowStatus(string message)
+    {
+        ClearScene();
+        status.Text = message;
+        status.Visibility = Visibility.Visible;
+        loadingCover.Visibility = Visibility.Visible;
+        compass.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+    }
+
+    private void PickFace(Point position)
+    {
+        string? key = null;
+        VisualTreeHelper.HitTest(viewport, null, result =>
+        {
+            if (result is RayMeshGeometry3DHitTestResult hit && hit.ModelHit is GeometryModel3D model && facePickTargets.TryGetValue(model, out var target))
+            {
+                key = target;
+                return HitTestResultBehavior.Stop;
+            }
+            return HitTestResultBehavior.Continue;
+        }, new PointHitTestParameters(position));
+        FacePicked?.Invoke(key);
     }
     private async Task PresentCompleteSceneAsync(long current, CancellationToken token)
     {
@@ -367,8 +535,44 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
     }
     private void SetBusy(bool value)
-    { progress.IsIndeterminate = value; progress.Visibility = value ? Visibility.Visible : Visibility.Collapsed; refresh.IsEnabled = !value; }
-    private void ClearScene() { CancelDrag(); ClearToolpath(); ClearStreaming(); cachedDocument = null; camScenes = null; UpdateStockControls(); machineToggle.Visibility = Visibility.Collapsed; Scene = edgeScene = null; solid.Content = edges.Content = null; gpu?.Clear(); }
+    {
+        if (value && !previewBusy)
+        {
+            previewBusy = true; previewFraction = 0; previewStageKey = "Preview.Stage.Loading"; previewStopwatch.Restart();
+            progress.Value = 0; progress.IsIndeterminate = true; previewProgressTimer.Start(); UpdatePreviewProgressText();
+        }
+        else if (!value && previewBusy)
+        {
+            previewBusy = false; previewProgressTimer.Stop(); previewStopwatch.Stop();
+        }
+        progress.IsIndeterminate = value && previewFraction <= 0; progress.Visibility = value ? Visibility.Visible : Visibility.Collapsed; refresh.IsEnabled = !value;
+    }
+    private void ReportPreviewProgress(long current, PreviewLoadProgress value)
+    {
+        if (!previewBusy || current != generation) return;
+        // CAM layers are built concurrently, so individual stage callbacks can
+        // arrive out of order. Never make the visible progress move backwards.
+        previewFraction = Math.Max(previewFraction, value.ClampedFraction); previewStageKey = value.StageKey;
+        progress.IsIndeterminate = previewFraction <= 0; progress.Value = previewFraction * 100; UpdatePreviewProgressText();
+    }
+    private void UpdatePreviewProgressText()
+    {
+        if (!previewBusy) return;
+        var elapsed = previewStopwatch.Elapsed;
+        var remaining = previewFraction > .03 && elapsed.TotalMilliseconds > 250
+            ? FormatDuration(TimeSpan.FromMilliseconds(elapsed.TotalMilliseconds * (1 / previewFraction - 1)))
+            : StudioStrings.Get("Preview.LoadingRemainingUnknown");
+        status.Text = StudioStrings.Get("Preview.LoadingProgress", StudioStrings.Get(previewStageKey), previewFraction * 100,
+            FormatDuration(elapsed), remaining);
+        status.Visibility = Visibility.Visible; loadingCover.Visibility = Visibility.Visible; compass.Visibility = Visibility.Collapsed;
+    }
+    private static string FormatDuration(TimeSpan value)
+    {
+        if (value.TotalHours >= 1) return $"{(int)value.TotalHours}:{value.Minutes:00}:{value.Seconds:00}";
+        if (value.TotalMinutes >= 1) return $"{(int)value.TotalMinutes}:{value.Seconds:00}";
+        return $"{Math.Max(0, value.TotalSeconds):0.0}s";
+    }
+    private void ClearScene() { CancelDrag(); pendingFaceClick = false; facePickTargets.Clear(); ClearToolpath(); ClearStreaming(); cachedDocument = null; camScenes = null; UpdateStockControls(); machineToggle.Visibility = Visibility.Collapsed; Scene = edgeScene = null; solid.Content = edges.Content = null; gpu?.Clear(); }
     internal void SetMachineVisible(bool visible)
     {
         if (showMachine == visible && machineToggle.IsChecked == visible) return;
@@ -379,9 +583,10 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
     internal bool HasMachineContext => camScenes != null;
     internal void Fit()
     {
-        if (Scene == null) return;
-        var b = Scene.Bounds; center = new Point3D(b.X + b.SizeX / 2, b.Y + b.SizeY / 2, b.Z + b.SizeZ / 2);
-        extent = Math.Max(1e-4, new Vector3D(b.SizeX, b.SizeY, b.SizeZ).Length);
+        var b = Scene?.Bounds ?? colorBounds;
+        if (b == null || b.Value.IsEmpty) return;
+        var bounds=b.Value; center = new Point3D(bounds.X + bounds.SizeX / 2, bounds.Y + bounds.SizeY / 2, bounds.Z + bounds.SizeZ / 2);
+        extent = Math.Max(1e-4, new Vector3D(bounds.SizeX, bounds.SizeY, bounds.SizeZ).Length);
         perspectiveDistance = Math.Max(extent * .05, extent / (2 * Math.Tan(perspectiveCamera.FieldOfView * Math.PI / 360)) * 1.15);
         Camera.Width = extent * 1.22 * Math.Max(1, canvas.ActualWidth / Math.Max(1, canvas.ActualHeight)); UpdateCamera();
     }
@@ -389,7 +594,7 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
     { yaw += horizontal; pitch = Math.Clamp(pitch + vertical, -Math.PI / 2 + .001, Math.PI / 2 - .001); UpdateCamera(); }
     internal void Zoom(double factor)
     {
-        if (Scene == null) return;
+        if (!HasPreviewGeometry) return;
         Camera.Width = Math.Clamp(Camera.Width * factor, extent * .005, extent * 100);
         if (perspectiveMode) perspectiveDistance = Math.Clamp(perspectiveDistance * factor, extent * .05, extent * 100);
         UpdateCamera();
@@ -467,7 +672,7 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
         if (TryFindResource("ViewportGradientBrush") is Brush background) gpu.SetBackground(background);
     }
     private void ClearToolpath()
-    { toolpathScene = null; gpu?.ShowToolpath(null); toolpathVisual.Content = null; pathStatus.Visibility = Visibility.Collapsed; }
+    { toolpathScene = null; colorBounds = null; gpu?.ShowToolpath(null); toolpathVisual.Content = null; pathStatus.Visibility = Visibility.Collapsed; }
     private async Task LoadToolpath(JObject operation, long current, CancellationToken token)
     {
         pathStatus.Text = StudioStrings.Get("Preview.PathLoading"); pathStatus.Visibility = Visibility.Visible;
@@ -488,5 +693,5 @@ internal sealed partial class GraphicPreviewPane : Border, IDisposable
         catch (Exception error) when (error is IOException or InvalidDataException or InvalidOperationException or ArgumentException or JsonException or FormatException or NotSupportedException)
         { if (!disposed && current == generation) pathStatus.Text = StudioStrings.Get("Preview.PathUnavailable"); }
     }
-    public void Dispose() { if (disposed) return; disposed = true; TopSolidTheme.Changed -= themeChanged; generation++; loading?.Cancel(); loading?.Dispose(); SetBusy(false); ClearScene(); gpu?.Dispose(); gpu = null; }
+    public void Dispose() { if (disposed) return; disposed = true; TopSolidTheme.Changed -= themeChanged; previewProgressTimer.Stop(); generation++; loading?.Cancel(); loading?.Dispose(); SetBusy(false); ClearScene(); gpu?.Dispose(); gpu = null; }
 }

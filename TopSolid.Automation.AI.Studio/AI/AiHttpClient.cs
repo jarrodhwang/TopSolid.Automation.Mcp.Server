@@ -1,4 +1,5 @@
 using System.IO;
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -11,6 +12,8 @@ namespace TopSolid.Automation.AI.Studio.AI;
 internal sealed class AiHttpClient : IDisposable
 {
     private const int MaximumResponseBytes = 8 * 1024 * 1024;
+    private const int MaximumTransientRetries = 4;
+    private const double MaximumRetryDelaySeconds = 20;
     private readonly HttpClient _http;
     private readonly string? _apiKey;
     private readonly bool _anthropic;
@@ -61,21 +64,22 @@ internal sealed class AiHttpClient : IDisposable
                 timeout.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                if (attempt < 2 && response.StatusCode is HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout)
+                var detail = await ReadErrorDetail(response, timeout.Token).ConfigureAwait(false);
+                if (attempt < MaximumTransientRetries && IsTransient(response.StatusCode))
                 {
                     var delay = response.Headers.RetryAfter?.Delta ??
-                        (response.Headers.RetryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : TimeSpan.FromSeconds((1 << attempt) + Random.Shared.NextDouble() / 4));
-                    if (delay <= TimeSpan.FromSeconds(10))
+                        (response.Headers.RetryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : detail.RetryDelay) ??
+                        TimeSpan.FromSeconds(Math.Min(MaximumRetryDelaySeconds,
+                            Math.Pow(2, attempt) + Random.Shared.NextDouble() / 4));
+                    if (delay <= TimeSpan.FromSeconds(MaximumRetryDelaySeconds))
                     {
                         await Task.Delay(delay < TimeSpan.Zero ? TimeSpan.Zero : delay, timeout.Token).ConfigureAwait(false);
                         continue;
                     }
                 }
-                var detail = response.StatusCode == HttpStatusCode.NotFound
-                    ? await NotFoundDetail(response, timeout.Token).ConfigureAwait(false) : "";
                 if (hasImageAttachments && response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity)
-                    detail += " This request includes images. Check that the selected model supports image input; select a vision-capable model or remove the images.";
-                throw new AiProviderException(DescribeHttpError(response.StatusCode) + detail +
+                    detail = Append(detail, "This request includes images. Check that the selected model supports image input; select a vision-capable model or remove the images.");
+                throw new AiProviderException(DescribeHttpError(response.StatusCode) + FormatDetail(detail) +
                     (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden ? " " + _authenticationHint : ""), response.StatusCode);
             }
             if (response.Content.Headers.ContentLength > MaximumResponseBytes)
@@ -123,20 +127,26 @@ internal sealed class AiHttpClient : IDisposable
         }
     }
 
+    private static bool IsTransient(HttpStatusCode code) => code is
+        HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests or HttpStatusCode.InternalServerError or
+        HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
+
     private static string DescribeHttpError(HttpStatusCode code) => code switch
     {
         HttpStatusCode.Unauthorized => "AI authentication failed (HTTP 401).",
         HttpStatusCode.Forbidden => "The AI endpoint denied access (HTTP 403). Check the key, account, and model permissions.",
         HttpStatusCode.NotFound => "The AI endpoint or model was not found (HTTP 404). Check the server URL and selected model.",
         HttpStatusCode.TooManyRequests => "The AI endpoint rejected the request due to quota or rate limits (HTTP 429). Check the account or wait and try again.",
-        HttpStatusCode.BadRequest or HttpStatusCode.UnprocessableEntity =>
-            $"The AI endpoint rejected the request (HTTP {(int)code}). Check that this model supports chat and function tools on the configured API.",
+        HttpStatusCode.BadRequest =>
+            "The AI endpoint rejected the request format (HTTP 400). Review the provider detail for invalid message order, tool arguments, or request fields.",
+        HttpStatusCode.UnprocessableEntity =>
+            "The AI endpoint rejected the request content (HTTP 422). Review the provider detail and the selected model's supported inputs.",
         _ when (int)code >= 300 && (int)code < 400 => "The AI endpoint returned a redirect. Configure its final API base URL; redirects are disabled.",
         _ when (int)code >= 500 => $"The AI server failed to handle the request (HTTP {(int)code}). Check its status and try again.",
         _ => $"The AI endpoint returned HTTP {(int)code}. Check its configuration."
     };
 
-    private async Task<string> NotFoundDetail(HttpResponseMessage response, CancellationToken token)
+    private async Task<ErrorDetail> ReadErrorDetail(HttpResponseMessage response, CancellationToken token)
     {
         // Only an error message from a bounded JSON body is shown, never headers,
         // HTML or request payloads. Redact the credential before truncation.
@@ -149,25 +159,48 @@ internal sealed class AiHttpClient : IDisposable
             if (count == 0) break;
             length += count;
         }
-        if (length >= bytes.Length) return "";
+        if (length >= bytes.Length) return new ErrorDetail();
         try
         {
             var root = JToken.Parse(Encoding.UTF8.GetString(bytes, 0, length));
             if (root is JArray array) root = array.First ?? new JObject();
-            var value = root is JObject errorObject && errorObject["error"] is JObject error ? error["message"] : null;
-            if (value?.Type != JTokenType.String) return "";
-            var message = value.Value<string>() ?? "";
+            var error = root is JObject errorObject && errorObject["error"] is JObject nested ? nested : root as JObject;
+            var value = error?["message"];
+            var message = value?.Type == JTokenType.String ? value.Value<string>() ?? "" : "";
             if (_apiKey != null)
             {
                 message = message.Replace(_apiKey, "[redacted]", StringComparison.Ordinal);
                 message = message.Replace(Uri.EscapeDataString(_apiKey), "[redacted]", StringComparison.Ordinal);
             }
             message = string.Concat(message.Select(c => char.IsControl(c) ? ' ' : c));
-            return message.Length == 0 ? "" : " Provider detail: " + message[..Math.Min(800, message.Length)];
+            var retryDelay = ParseRetryDelay(error?["details"]);
+            return new ErrorDetail(message.Length == 0 ? "" : message[..Math.Min(800, message.Length)], retryDelay);
         }
-        catch (JsonException) { return ""; }
-        catch (InvalidOperationException) { return ""; }
+        catch (JsonException) { return new ErrorDetail(); }
+        catch (InvalidOperationException) { return new ErrorDetail(); }
     }
+
+    private static string FormatDetail(ErrorDetail detail) =>
+        detail.Message.Length == 0 ? "" : " Provider detail: " + detail.Message;
+
+    private static ErrorDetail Append(ErrorDetail detail, string message) =>
+        new(detail.Message.Length == 0 ? message : detail.Message + " " + message, detail.RetryDelay);
+
+    private static TimeSpan? ParseRetryDelay(JToken? details)
+    {
+        if (details is not JArray rows) return null;
+        foreach (var row in rows.OfType<JObject>())
+        {
+            var value = (string?)row["retryDelay"];
+            if (value == null || !value.EndsWith('s') ||
+                !double.TryParse(value[..^1], NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) ||
+                seconds is < 0 or > MaximumRetryDelaySeconds) continue;
+            return TimeSpan.FromSeconds(seconds);
+        }
+        return null;
+    }
+
+    private readonly record struct ErrorDetail(string Message = "", TimeSpan? RetryDelay = null);
 
     public void Dispose() => _http.Dispose();
 }

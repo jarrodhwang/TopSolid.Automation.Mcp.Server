@@ -25,10 +25,10 @@ internal static class GraphicPreviewRequest
     }
 
     internal static async Task<IReadOnlyList<AiMessage>?> Run(string text, IMcpClient mcp,
-        Func<JObject, CancellationToken, Task>? show, Action<ChatTrace> trace, CancellationToken token)
+        Func<JObject, CancellationToken, Task>? show, Action<ChatTrace> trace, CancellationToken token, bool modelSelected = false)
     {
         const string tool = "topsolid_get_active_document";
-        if (!Matches(text) || show == null || !mcp.IsConnected || !mcp.Tools.Any(t => t.Name == tool && !t.RequiresConfirmation)) return null;
+        if ((!modelSelected && !Matches(text)) || show == null || !mcp.IsConnected || !mcp.Tools.Any(t => t.Name == tool && !t.RequiresConfirmation)) return null;
         var args = new JObject(); var callId = "preview-" + Guid.NewGuid().ToString("N");
         trace(new("Tool call", tool + " {}"));
         var result = await mcp.CallToolAsync(tool, args, token);

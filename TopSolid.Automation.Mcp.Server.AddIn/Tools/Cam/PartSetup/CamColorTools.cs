@@ -20,7 +20,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             register(new ToolDefinition(InspectName, "Read paged native geometry facts, original RGB, capability and fingerprints for CAM color preparation. No changes. CAM documents require an exact workpiece from the returned workpieces list. Edges are not color targets. Sketch profiles color the whole sketch.", read,
                 p => a.Read("kernel", () => CamColorGeometry.Page(a, p)), "Cam/PartSetup", api: Api));
             register(new ToolDefinition(ApplyName, "Apply a reviewed CAM color plan atomically to one exact document/workpiece. Rechecks native geometry, colors and capabilities. At most 256 faces and 32 whole entities. Preserves unrelated colors; rolls back on mismatch. Does not save, execute CAM or generate NC.", PlanProperties(),
-                p => { Preview(a,p); return a.Modify(p,"prepare CAM colors","kernel",(doc,current) => Apply(a,current), EditStage.Modeling); },
+                p => { Preview(a,p); return a.Modify(p,"prepare CAM colors","kernel",(doc,current) => Apply(a,current), EditStage.Modeling, restoreWorkingStage: true); },
                 "Cam/PartSetup", new[] { "documentId","palette","targets" }, false, Api,
                 Validate, p => Preview(a,p)));
         }

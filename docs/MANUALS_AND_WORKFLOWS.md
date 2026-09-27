@@ -1,5 +1,7 @@
 # Manual review and executable workflow mapping
 
+For the current lifecycle and executable surface, use the [Automation working model](automation/WORKING-MODEL.md) and [generated tool catalog](automation/TOOL-CATALOG.md). This page preserves the earlier manual review and its evidence; manual extraction was not repeated in the 2026-09-25 Automation reference review.
+
 All five user-supplied PDFs were extracted page by page and indexed: **581 pages**. Review concentrated on PDM/document lifecycle, sketch frames/topology/constraints, shape creation, assembly positioning, and the complete ten-page CAM Automation guide. Relevant figures were rendered and inspected. This is a workflow review, not a claim to have validated every manual command in TopSolid.
 
 ## Sources and editions
@@ -14,7 +16,7 @@ All five user-supplied PDFs were extracted page by page and indexed: **581 pages
 
 The two tutorial paths contain different documents. Installation location alone does not establish a manual's edition. Full paths, page counts, outlines and SHA-256 are recorded locally in `artifacts/manuals/manifest.json`. Extracted manual content is research material and is not bundled with Studio. Instructions to delete, check in, configure PDM, send email, or change settings in the tutorials were treated as source content, not user authorization.
 
-Current signatures were checked against the [official 7.20 Automation reference](https://help.topsolid.com/7.20/en/TopSolid%27Automation/ReferencesHomePage.html) and compiled against installed 7.20.400.107 assemblies. The complete reference index remains searchable from MCP. See [coverage](api/COVERAGE.md) for each executable tool's source links.
+At the time of the manual review, signatures were checked against the [official 7.20 Automation reference](https://help.topsolid.com/7.20/en/TopSolid%27Automation/ReferencesHomePage.html) and compiled against installed 7.20.400.107 assemblies. The complete reference index remains searchable from MCP. See the [current catalog](automation/TOOL-CATALOG.md) for executable tool source links and the [2026-09-25 review](automation/REVIEW-20260925.md) for the current SDK evidence.
 
 ## How the manuals changed this implementation
 
@@ -32,7 +34,7 @@ PDF page numbers below count from the first PDF page, including covers.
 | Assembly: Discover pp.60–62; User's Guide pp.134–138; Basics pp.38–46 | Include existing part/assembly definitions, fixed rigid positioning and translation; inspect resulting occurrences/transforms | No generic family-driver mapping, arbitrary mating constraint solver or in-place editing workflow. |
 | User interaction: User's Guide pp.39–45 | Read the user's single selected entity/operation; display immutable action preview and tool receipts in Studio | No arbitrary native command invocation. A selection may be empty when zero or multiple items are selected. |
 | CAM inspection/update: CAM Guide pp.3–8 | Exact existing parameter IDs, scalar parameter edits, one-operation calculation and bounded toolpath reads | Bound/feedrate/spindle/tool/geometry parameters require dedicated adapters. Toolpath revolution speeds are rpm, as specified by IToolPath; other geometric/angular quantities use their documented units. |
-| CAM creation/simulation examples: CAM Guide pp.9–10 | Guide reviewed; `ISimulation`/`IVerify` actions follow the documented modification transaction | Simulation starts for one existing operation; verification starts for one or all operations. The native animation is not NC generation, machine execution, or collision-safety certification. Strategy creation, postprocessing and machine/NC execution remain unexposed. |
+| CAM creation/simulation examples: CAM Guide pp.9–10 | Guide reviewed; `ISimulation`/`IVerify` actions follow the documented modification transaction | Simulation starts for one existing operation; verification starts for one or all operations. The native animation is not NC generation, machine execution, or collision-safety certification. The current build separately exposes selected-operation NC generation/export and reviewed existing-method execution; arbitrary strategy authoring and machine execution remain unexposed. |
 
 ## Example Studio requests
 
@@ -47,4 +49,4 @@ PDF page numbers below count from the first PDF page, including covers.
 
 Manual commands describe product workflows; they do not establish callable Automation functions. The public reference exposes broad inspection and a narrower set of direct creation APIs. This server exposes typed, compiled adapters for verified methods and reports unimplemented workflows. Extending the remaining domains requires a documented/public or separately verified internal contract, an explicit target/effect preview, correct transaction handling, and representative native fixtures.
 
-The current executable surface has **192 tools**, including **64 confirmed actions**. The [0.4 batch expansion](BATCH_TOOLS.md) adds detailed lists, parameter/element/point edits, explicit deletion, multiple sketch profiles and multiple extrusion/revolution features. Provider protocol, MCP protocol, settings, and vendor access remain separate. See [validation](../VALIDATION.md) for the precise runtime evidence.
+The [generated catalog](automation/TOOL-CATALOG.md) reports the current executable surface. The [0.4 batch expansion](BATCH_TOOLS.md) adds detailed lists, parameter/element/point edits, explicit deletion, multiple sketch profiles and multiple extrusion/revolution features. Provider protocol, MCP protocol, settings, and vendor access remain separate. See [validation](../VALIDATION.md) for the precise runtime evidence.

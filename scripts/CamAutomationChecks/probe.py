@@ -37,12 +37,14 @@ try:
             if len(item['workpieces']) == 1:
                 part = item['workpieces'][0]['element']
                 inspection = client.tool('topsolid_inspect_cam_color_geometry', {'documentId': row['documentId'], 'workpiece': part, 'limit': 5})
-                item['geometry'] = [{'kind': r['kind'], 'colorSupported': r['colorSupported'], 'geometryFingerprint': r.get('geometryFingerprint')} for r in inspection['items']]
-                faces = [r['target']['face'] for r in inspection['items'] if 'face' in r['target']]
-                if faces:
-                    item['preview'] = client.rpc('topsolid/graphicPreview', {'documentId': row['documentId'], 'workpiece': part, 'camFaceGeometry': True, 'faces': faces[:1], 'chunked': True})
-                    if item['preview'].get('transferId'):
-                        client.rpc('topsolid/graphicPreview', {'action': 'release', 'transferId': item['preview']['transferId']})
+                item['geometry'] = [{
+                    'kind': r['kind'], 'name': r.get('name'), 'colorSupported': r['colorSupported'],
+                    'surfaceType': r.get('geometry', {}).get('surfaceType'), 'area': r.get('geometry', {}).get('area'),
+                    'radius': r.get('geometry', {}).get('radius'), 'length': r.get('geometry', {}).get('length'),
+                    'adjacentFaceCount': len(r.get('geometry', {}).get('adjacentFaces', [])),
+                    'boundaryEdgeCount': len(r.get('geometry', {}).get('edges', [])),
+                    'geometryFingerprint': r.get('geometryFingerprint')
+                } for r in inspection['items']]
         except Exception as error:
             item['error'] = str(error)
     report['openPageComplete'] = not page['hasMore']

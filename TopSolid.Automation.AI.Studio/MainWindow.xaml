@@ -14,10 +14,13 @@
       <Setter Property="FontWeight" Value="SemiBold" />
     </Style>
     <DataTemplate x:Key="ModelOptionTemplate">
-      <StackPanel Orientation="Horizontal" IsHitTestVisible="False">
-        <Image Width="18" Height="18" Margin="0,0,7,0" Source="{Binding IconUri}" Stretch="Uniform" IsHitTestVisible="False" />
-        <TextBlock Text="{Binding ModelId}" VerticalAlignment="Center" IsHitTestVisible="False" />
-      </StackPanel>
+        <Grid IsHitTestVisible="False">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <Border Width="{Binding IconSize}" Height="{Binding IconSize}" Margin="0,0,7,0" CornerRadius="3" Padding="1" Background="{Binding IconPlateBrush}" IsHitTestVisible="False">
+          <Image Source="{Binding IconUri}" Stretch="Uniform" IsHitTestVisible="False" />
+        </Border>
+        <TextBlock Grid.Column="1" Text="{Binding ModelId}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" IsHitTestVisible="False" />
+      </Grid>
     </DataTemplate>
   </Window.Resources>
   <Grid>
@@ -54,7 +57,7 @@
           </Grid.RowDefinitions>
           <Border Padding="18,9" BorderBrush="{DynamicResource ToolbarBorderBrush}" BorderThickness="0,0,0,1" Background="{DynamicResource ToolbarGradientBrush}">
             <DockPanel>
-              <Button x:Name="RefreshButton" DockPanel.Dock="Right" Width="36" Height="34" Padding="4" Click="Refresh_Click" ToolTip="{DynamicResource Ui.Common.Refresh}" AutomationProperties.Name="{DynamicResource Ui.Common.Refresh}">
+              <Button x:Name="RefreshButton" DockPanel.Dock="Right" Width="36" Height="34" Padding="4" Click="Refresh_Click" PreviewMouseRightButtonUp="Refresh_RightClick" ToolTip="{DynamicResource Ui.Common.Refresh}" AutomationProperties.Name="{DynamicResource Ui.Common.Refresh}">
                 <Image x:Name="RefreshIcon" Width="24" Height="24" RenderTransformOrigin="0.5,0.5" />
               </Button>
               <Button x:Name="ErrorButton" DockPanel.Dock="Right" Width="36" Height="34" Padding="4" Margin="0,0,8,0" Visibility="Collapsed" Click="Error_Click" ToolTip="{DynamicResource Ui.Error.Details}" AutomationProperties.Name="{DynamicResource Ui.Error.Details}">
@@ -63,7 +66,7 @@
               <TextBlock Text="Chat" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
             </DockPanel>
           </Border>
-          <Grid Grid.Row="1" Margin="28,20" MaxWidth="900">
+          <Grid Grid.Row="1" Margin="20,14" MaxWidth="900">
             <chat:ChatTranscript x:Name="ChatBox" IsReadOnly="True" IsDocumentEnabled="False" VerticalScrollBarVisibility="Auto" BorderThickness="0" FontSize="15" Background="Transparent">
               <FlowDocument PagePadding="4" />
             </chat:ChatTranscript>
@@ -71,13 +74,13 @@
               <Image x:Name="WelcomeIcon" Width="48" Height="48" Margin="0,0,0,18" />
               <TextBlock Text="What would you like to build?" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" TextWrapping="Wrap" />
               <WrapPanel HorizontalAlignment="Center" Margin="0,24,0,0">
-                <Button Content="Current document" Tag="Read the active TopSolid document and summarize it." Click="Suggestion_Click" Margin="4" Style="{StaticResource SuggestionButton}" />
-                <Button Content="List projects" Tag="List all TopSolid projects." Click="Suggestion_Click" Margin="4" Style="{StaticResource SuggestionButton}" />
-                <Button Content="Create a sketch" Tag="Help me create a 2D sketch in the current document." Click="Suggestion_Click" Margin="4" Style="{StaticResource SuggestionButton}" />
+                <Button x:Name="ContextSuggestion1" Click="Suggestion_Click" Margin="4" Style="{StaticResource SuggestionButton}" />
+                <Button x:Name="ContextSuggestion2" Click="Suggestion_Click" Margin="4" Style="{StaticResource SuggestionButton}" />
+                <Button x:Name="ContextSuggestion3" Click="Suggestion_Click" Margin="4" Style="{StaticResource SuggestionButton}" />
               </WrapPanel>
             </StackPanel>
           </Grid>
-          <Border x:Name="ActivityPanel" Grid.Row="2" Margin="28,0,28,10" Padding="13,10" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource SurfaceBrush}" MaxWidth="900" Visibility="Collapsed">
+          <Border x:Name="ActivityPanel" Grid.Row="2" Margin="20,0,20,8" Padding="11,8" CornerRadius="9" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}" Background="{DynamicResource SurfaceBrush}" MaxWidth="900" Visibility="Collapsed">
             <Grid>
               <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
@@ -90,7 +93,7 @@
               <ProgressBar x:Name="ActivityProgress" Grid.Row="1" Height="3" Margin="33,9,0,0" Minimum="0" Maximum="100" IsIndeterminate="False" Foreground="{DynamicResource AccentBrush}" Background="{DynamicResource PanelBrush}" AutomationProperties.Name="{Binding Text, ElementName=ActivityText}" />
             </Grid>
           </Border>
-          <Border Grid.Row="3" Margin="28,0,28,10" Padding="14" CornerRadius="22" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" MaxWidth="900" x:Name="ComposerBorder">
+          <Border Grid.Row="3" Margin="20,0,20,8" Padding="12" CornerRadius="18" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" MaxWidth="900" x:Name="ComposerBorder">
             <Border.Style>
               <Style TargetType="Border">
                 <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}" />
@@ -109,7 +112,7 @@
               </Grid.RowDefinitions>
               <WrapPanel x:Name="AttachmentsPanel" Margin="0,0,0,4" Visibility="Collapsed" />
               <Grid Grid.Row="1">
-                <TextBox x:Name="MessageBox" MinHeight="64" MaxHeight="170" MaxLength="32000" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" BorderThickness="0" Background="Transparent" Padding="7,6" FontSize="15" KeyDown="Message_KeyDown" TextChanged="Message_TextChanged" ToolTip="Enter to send · Shift+Enter for a new line" AutomationProperties.Name="Chat message" />
+                <TextBox x:Name="MessageBox" MinHeight="48" MaxHeight="170" MaxLength="32000" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" BorderThickness="0" Background="Transparent" Padding="7,6" FontSize="15" KeyDown="Message_KeyDown" TextChanged="Message_TextChanged" ToolTip="Enter to send · Shift+Enter for a new line" AutomationProperties.Name="Chat message" />
                 <TextBlock x:Name="ComposerPlaceholder" Text="Ask TopSolid…" Foreground="{DynamicResource MutedTextBrush}" Margin="7,6" IsHitTestVisible="False" VerticalAlignment="Top" FontSize="15" />
               </Grid>
               <Grid Grid.Row="2" Margin="0,6,0,0">
@@ -122,7 +125,7 @@
                 </Grid.ColumnDefinitions>
                 <Button x:Name="AttachButton" Content="+" FontSize="22" Width="36" Height="36" Padding="0" Click="Add_Click" ToolTip="{DynamicResource Ui.Context.Add}" AutomationProperties.Name="{DynamicResource Ui.Context.Add}" Style="{StaticResource ComposerAction}" />
                 <WrapPanel Grid.Column="1" VerticalAlignment="Center">
-                <ComboBox x:Name="PermissionBox" Width="162" Margin="8,0,0,0" SelectionChanged="Permission_Changed" SelectedIndex="0" AutomationProperties.Name="Permissions" Style="{StaticResource ComposerPermission}" FontSize="12">
+                <ComboBox x:Name="PermissionBox" Width="148" Margin="6,0,0,0" SelectionChanged="Permission_Changed" SelectedIndex="0" AutomationProperties.Name="Permissions" Style="{StaticResource ComposerPermission}" FontSize="12">
                   <ComboBoxItem Content="Ask for approval" ToolTip="Ask before each TopSolid change." />
                   <ComboBoxItem Content="Approve for me" ToolTip="Automatically approve recognized reversible edits. Ask before saving, deleting, exporting, or unknown actions." />
                   <ComboBoxItem Content="Full access" ToolTip="Automatically approve validated TopSolid tool changes for this session." />
@@ -134,7 +137,27 @@
                   <StackPanel Orientation="Horizontal"><Image x:Name="CamModeIcon" Width="16" Height="16" Margin="0,0,5,0" /><TextBlock Text="CAM" FontWeight="SemiBold" /></StackPanel>
                 </Button>
                 </WrapPanel>
-                <ComboBox x:Name="ModelBox" Grid.Column="3" Width="200" IsEditable="True" Margin="8,0" appearance:ControlChrome.SuppressTextSelection="True" TextBoxBase.TextChanged="ModelConfiguration_Changed" ToolTip="Select a model · Configure or list models in Settings" AutomationProperties.Name="Model" Style="{StaticResource ComposerModel}" FontSize="12" ItemTemplate="{StaticResource ModelOptionTemplate}" SelectedValuePath="ModelId" TextSearch.TextPath="ModelId" />
+                <Grid Grid.Column="3" Width="176" Margin="6,0">
+                  <ComboBox x:Name="ModelBox" IsEditable="False" SelectionChanged="ModelSelection_Changed" AutomationProperties.Name="Model" Style="{StaticResource ComposerModel}" FontSize="12" ItemTemplate="{StaticResource ModelOptionTemplate}" SelectedValuePath="ModelId">
+                    <ComboBox.ToolTip>
+                      <ToolTip DataContext="{Binding PlacementTarget, RelativeSource={RelativeSource Self}}">
+                        <StackPanel>
+                          <TextBlock Text="{Binding SelectedItem.ModelId}" FontWeight="SemiBold" />
+                          <TextBlock Text="{DynamicResource Ui.Chat.ModelHint}" />
+                        </StackPanel>
+                      </ToolTip>
+                    </ComboBox.ToolTip>
+                  </ComboBox>
+                  <TextBlock x:Name="ModelPlaceholder" Text="{DynamicResource Ui.Chat.SelectModel}" Foreground="{DynamicResource MutedTextBrush}" Margin="8,0,25,0" TextTrimming="CharacterEllipsis" FontSize="12" IsHitTestVisible="False">
+                    <TextBlock.Style>
+                      <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Setter Property="VerticalAlignment" Value="Center" />
+                        <Style.Triggers><DataTrigger Binding="{Binding SelectedItem, ElementName=ModelBox}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible" /></DataTrigger></Style.Triggers>
+                      </Style>
+                    </TextBlock.Style>
+                  </TextBlock>
+                </Grid>
                 <Grid Grid.Column="4">
                   <Button x:Name="SendButton" Content="" FontFamily="Segoe MDL2 Assets" FontSize="17" Width="36" Height="36" Padding="0" Background="{DynamicResource AccentBrush}" Foreground="{DynamicResource AccentTextBrush}" Click="Send_Click" ToolTip="Send message" AutomationProperties.Name="Send message" Style="{StaticResource PrimaryComposerAction}" />
                   <Button x:Name="CancelButton" Content="" FontFamily="Segoe MDL2 Assets" FontSize="15" Width="36" Height="36" Padding="0" Click="Cancel_Click" IsEnabled="False" Visibility="Collapsed" ToolTip="Cancel request" AutomationProperties.Name="Cancel request" Style="{StaticResource ComposerAction}" />
@@ -166,7 +189,7 @@
           </Border>
           <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Grid.Row="1">
             <Grid.ColumnDefinitions>
-              <ColumnDefinition Width="170" />
+              <ColumnDefinition Width="156" />
               <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
@@ -174,17 +197,21 @@
               <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <Border Grid.RowSpan="2" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0">
-              <ListBox x:Name="SettingsNavigation" Margin="8,16" Background="Transparent" BorderThickness="0" SelectedValuePath="Tag" SelectedIndex="0" SelectionChanged="SettingsSection_Changed" HorizontalContentAlignment="Stretch">
+              <ListBox x:Name="SettingsNavigation" Margin="6,10" Background="Transparent" BorderThickness="0" SelectedValuePath="Tag" SelectedIndex="0" SelectionChanged="SettingsSection_Changed" HorizontalContentAlignment="Stretch">
                 <ListBoxItem Tag="ai" Content="{DynamicResource Ui.Nav.AiModel}" Padding="12,11" Margin="0,2" />
                 <ListBoxItem Tag="topsolid" Content="{DynamicResource Ui.Nav.TopSolidConnection}" Padding="12,11" Margin="0,2" />
-                <ListBoxItem Tag="appearance" Content="{DynamicResource Ui.Nav.Appearance}" Padding="12,11" Margin="0,2" />
+                <ListBoxItem IsHitTestVisible="False" Focusable="False" Padding="12,14,12,4">
+                  <TextBlock Text="{DynamicResource Ui.Nav.Display}" FontWeight="SemiBold" Foreground="{DynamicResource MutedTextBrush}" />
+                </ListBoxItem>
+                <ListBoxItem Tag="graphics" Content="{DynamicResource Ui.Nav.Graphics}" Padding="12,11" Margin="18,2,0,2" />
+                <ListBoxItem Tag="appearance" Content="{DynamicResource Ui.Nav.Theme}" Padding="12,11" Margin="18,2,0,2" />
                 <ListBoxItem Tag="camColors" Content="{DynamicResource Ui.Color.Settings}" Padding="12,11" Margin="0,2" />
                 <ListBoxItem Tag="languages" Content="{DynamicResource Ui.Nav.Languages}" Padding="12,11" Margin="0,2" />
                 <ListBoxItem Tag="developer" Content="{DynamicResource Ui.Nav.Developer}" Padding="12,11" Margin="0,2" />
               </ListBox>
             </Border>
             <ScrollViewer x:Name="SettingsScroller" Grid.Column="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-              <Grid Margin="24,22" MaxWidth="760">
+              <Grid Margin="18,16" MaxWidth="760">
                 <StackPanel x:Name="AiSettingsSection">
                   <TextBlock Text="{DynamicResource Ui.Nav.AiModel}" FontSize="21" FontWeight="SemiBold" />
                   <StackPanel x:Name="ConfigurationPanel">
@@ -201,8 +228,9 @@
                     <PasswordBox x:Name="ApiKeyBox" Padding="8" PasswordChanged="ModelConfiguration_Changed" />
                     <TextBlock Text="Model" Style="{StaticResource FormLabel}" />
                     <DockPanel>
+                      <Button x:Name="TestAiButton" Content="Test AI server" Click="TestAi_Click" DockPanel.Dock="Right" Margin="8,0,0,0" />
                       <Button Content="List models" Click="ListModels_Click" DockPanel.Dock="Right" Margin="8,0,0,0" />
-                      <ComboBox x:Name="SettingsModelBox" IsEditable="True" appearance:ControlChrome.SuppressTextSelection="True" ItemTemplate="{StaticResource ModelOptionTemplate}" SelectedValuePath="ModelId" TextSearch.TextPath="ModelId" Text="{Binding Text, ElementName=ModelBox, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" ItemsSource="{Binding ItemsSource, ElementName=ModelBox}" />
+                      <ComboBox x:Name="SettingsModelBox" IsEditable="False" SelectionChanged="ModelSelection_Changed" ItemTemplate="{StaticResource ModelOptionTemplate}" SelectedValuePath="ModelId" SelectedValue="{Binding SelectedValue, ElementName=ModelBox, Mode=TwoWay}" ItemsSource="{Binding ItemsSource, ElementName=ModelBox}" />
                     </DockPanel>
                     <TextBlock Text="AI wait" Style="{StaticResource FormLabel}" />
                     <DockPanel>
@@ -219,7 +247,7 @@
                   <connections:TopSolidConnectionEditor xmlns:connections="clr-namespace:TopSolid.Automation.AI.Studio.Connections" x:Name="TopSolidEditor" />
                 </StackPanel>
                 <StackPanel x:Name="AppearanceSettingsSection" Visibility="Collapsed">
-                  <TextBlock Text="{DynamicResource Ui.Nav.Appearance}" FontSize="21" FontWeight="SemiBold" />
+                  <TextBlock Text="{DynamicResource Ui.Nav.Theme}" FontSize="21" FontWeight="SemiBold" />
                   <TextBlock Text="{DynamicResource Ui.Appearance.Mode}" Style="{StaticResource FormLabel}" />
                   <ComboBox x:Name="AppearanceModeBox" SelectedValuePath="Tag" SelectionChanged="Appearance_Changed" MaxWidth="400" HorizontalAlignment="Left" Width="400">
                     <ComboBoxItem Tag="dark" Content="{DynamicResource Ui.Appearance.Dark}" />
@@ -239,6 +267,25 @@
                   <TextBlock x:Name="CamPaletteName" Margin="0,16,0,12" />
                   <Button Content="{DynamicResource Ui.Color.EditPalette}" Click="EditCamPalette_Click" HorizontalAlignment="Left" />
                   <Button Content="{DynamicResource Ui.Cam.Methods}" Click="EditCamMethods_Click" HorizontalAlignment="Left" Margin="0,12,0,0" />
+                </StackPanel>
+                <StackPanel x:Name="GraphicsSettingsSection" Visibility="Collapsed">
+                  <TextBlock Text="{DynamicResource Ui.Nav.Graphics}" FontSize="21" FontWeight="SemiBold" />
+                  <TextBlock Text="{DynamicResource Ui.Graphics.Api}" Style="{StaticResource FormLabel}" />
+                  <ComboBox x:Name="GraphicsApiBox" SelectedValuePath="Tag" SelectionChanged="Graphics_Changed" MaxWidth="400" HorizontalAlignment="Left" Width="400">
+                    <ComboBoxItem Tag="direct3d11" Content="{DynamicResource Ui.Graphics.Api.Direct3D11}" />
+                    <ComboBoxItem Tag="direct3d12" Content="{DynamicResource Ui.Graphics.Api.Direct3D12}" />
+                    <ComboBoxItem Tag="vulkan" Content="{DynamicResource Ui.Graphics.Api.Vulkan}" />
+                  </ComboBox>
+                  <TextBlock Text="{DynamicResource Ui.Graphics.Api.Hint}" Margin="0,10,0,0" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
+                  <TextBlock Text="{DynamicResource Ui.Graphics.Quality}" Style="{StaticResource FormLabel}" />
+                  <ComboBox x:Name="GraphicsQualityBox" SelectedValuePath="Tag" SelectionChanged="Graphics_Changed" MaxWidth="400" HorizontalAlignment="Left" Width="400">
+                    <ComboBoxItem Tag="lowest" Content="{DynamicResource Ui.Graphics.Quality.Lowest}" />
+                    <ComboBoxItem Tag="low" Content="{DynamicResource Ui.Graphics.Quality.Low}" />
+                    <ComboBoxItem Tag="medium" Content="{DynamicResource Ui.Graphics.Quality.Medium}" />
+                    <ComboBoxItem Tag="high" Content="{DynamicResource Ui.Graphics.Quality.High}" />
+                    <ComboBoxItem Tag="maximum" Content="{DynamicResource Ui.Graphics.Quality.Maximum}" />
+                  </ComboBox>
+                  <TextBlock Text="{DynamicResource Ui.Graphics.Quality.Hint}" Margin="0,10,0,0" Foreground="{DynamicResource MutedTextBrush}" TextWrapping="Wrap" />
                 </StackPanel>
                 <StackPanel x:Name="LanguageSettingsSection" Visibility="Collapsed">
                   <TextBlock Text="{DynamicResource Ui.Nav.Languages}" FontSize="21" FontWeight="SemiBold" />

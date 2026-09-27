@@ -20,11 +20,7 @@ internal static class CamOperationDetails
             .Select(n => System.Text.RegularExpressions.Regex.Replace(n, "([a-z])([A-Z])", "$1 $2")));
     }
     internal static string Name(JObject row) => (string?)row["displayName"] ?? ((string?)row["name"] ?? "").Split('@')[0];
-    internal static string Value(JObject row) => (string?)(row["allowedValues"] as JArray)?.OfType<JObject>()
-        .FirstOrDefault(option => JToken.DeepEquals(option["value"], row["integerValue"]))?["label"] ??
-        (string?)row["displayValue"] ?? (string?)row["invariantValue"] ??
-        row["realValueSI"]?.ToString() ?? row["integerValue"]?.ToString() ?? row["booleanValue"]?.ToString() ??
-        (string?)row["textValue"] ?? StudioStrings.Get("Cam.ValueUnavailable");
+    internal static string Value(JObject row) => CamParameterPresentation.Value(row);
     internal static JObject Receipt(JObject element, JObject row) => new() { ["sourceTool"] = ListTool,
         ["sourceArguments"] = new JObject { ["element"] = element.DeepClone() }, ["value"] = row.DeepClone() };
 

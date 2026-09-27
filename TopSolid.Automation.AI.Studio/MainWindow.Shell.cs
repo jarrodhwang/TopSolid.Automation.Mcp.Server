@@ -18,11 +18,14 @@ public partial class MainWindow
     private readonly List<ChatAttachment> attachments = [];
     private PermissionMode permissionMode = PermissionMode.AskForApproval;
     private bool loadingAttachments;
+    private bool composerBusy;
     private bool composingText;
 
     private void InitializeShell()
     {
-        WelcomeIcon.Source = Icon = TopSolidIcons.Get("app");
+        var applicationIcon = TopSolidIcons.GetDesktopApplicationIcon();
+        WelcomeIcon.Source = applicationIcon;
+        Icon = applicationIcon;
         SettingsIcon.Source = TopSolidIcons.Get("settings");
         ClearButtonIcon.Source = TopSolidIcons.Get("document");
         ChatIcon.Source = TopSolidIcons.Get("window");
@@ -38,6 +41,7 @@ public partial class MainWindow
         MessageBox.LostKeyboardFocus += (_, _) => composingText = false;
         MessageBox.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) composingText = false; };
         Deactivated += (_, _) => DropOverlay.Visibility = Visibility.Collapsed;
+        UpdateComposerState();
     }
 
     private void UpdateThemeStatus()
@@ -80,6 +84,18 @@ public partial class MainWindow
     {
         if (ComposerPlaceholder != null)
             ComposerPlaceholder.Visibility = MessageBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateComposerState();
+    }
+
+    private void UpdateComposerState()
+    {
+        // TextChanged can run while InitializeComponent is still creating controls.
+        if (SendButton == null) return;
+        var available = !composerBusy && operation == null && !loadingAttachments && !closing;
+        SendButton.IsEnabled = available && (!string.IsNullOrWhiteSpace(MessageBox.Text) || attachments.Count > 0);
+        AttachButton.IsEnabled = CadModeButton.IsEnabled = CamModeButton.IsEnabled = available;
+        ClearButton.IsEnabled = AttachmentsPanel.IsEnabled = available;
+        if (AttachButton.ContextMenu is { } menu) { menu.IsEnabled = available; if (!available) menu.IsOpen = false; }
     }
 
     private void Permission_Changed(object sender, SelectionChangedEventArgs e)
@@ -109,7 +125,7 @@ public partial class MainWindow
     {
         if (operation != null || loadingAttachments || closing || paths.Length == 0) return;
         loadingAttachments = true;
-        AttachButton.IsEnabled = SendButton.IsEnabled = ClearButton.IsEnabled = false;
+        UpdateComposerState();
         AttachmentsPanel.IsEnabled = false;
         try
         {
@@ -129,7 +145,7 @@ public partial class MainWindow
         finally
         {
             loadingAttachments = false;
-            if (!closing) { AttachButton.IsEnabled = SendButton.IsEnabled = ClearButton.IsEnabled = AttachmentsPanel.IsEnabled = operation == null; }
+            if (!closing) UpdateComposerState();
         }
     }
 
@@ -184,6 +200,7 @@ public partial class MainWindow
             AttachmentsPanel.Children.Add(chip);
         }
         AttachmentsPanel.Visibility = attachments.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        UpdateComposerState();
     }
 
     private void DevMode_Changed(object sender, RoutedEventArgs e)

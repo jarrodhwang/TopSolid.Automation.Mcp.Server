@@ -1,11 +1,13 @@
 using System;
 using Newtonsoft.Json.Linq;
+using TopSolid.Automation.Mcp.Contracts;
 
 namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
 {
     internal static class ObjectModelTools
     {
         public static void Register(Action<ToolDefinition> register) => register(new ToolDefinition("topsolid_get_object_model", "Read the TopSolid identifier/name hierarchy and CRUD rules from the Design Automation Guide and 7.20 API contracts. Offline; no TopSolid connection needed.", new JObject(), p => new JObject {
+            ["apiFamily"] = "TopSolid Automation", ["apiBoundary"] = AutomationWorkflowRules.ApiBoundary,
             ["identifiers"] = new JObject {
                 ["PdmObjectId"] = "Opaque PDM object identity: project, folder, document, etc. Not a GUID or document revision. Validate Exists and GetType.",
                 ["PdmMajorRevisionId"] = "Major revision belonging to a PDM document object.",
@@ -19,7 +21,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             ["names"] = new JArray("PDM names and friendly element names can be duplicated. Keep every candidate and select by exact ID.",
                 "Elements.GetName is the internal name; GetFriendlyName is display text. HasUniqueName/HasSystemName describe the name contract. IsRenamable determines whether the name may change; HasName is not edit permission. System names start with $ and are translated for display.",
                 "SearchByName resolves uniquely named elements by their real internal name, not an arbitrary translated display string."),
-            ["crud"] = new JArray("Document content: StartModification -> EnsureIsDirty(ref DocumentId) -> rebase target element/item handles -> execute -> EndModification. Save is separate.",
+            ["crud"] = new JArray(AutomationWorkflowRules.DocumentLifecycle,
                 "PDM object creation, metadata updates, deletion and restoration are separate persistent operations, outside document undo. Retain partial receipts and never automatically retry uncertain changes.",
                 "Entity transforms require an entity; operation and entity identities are not interchangeable. Element deletion affects the document; PDM deletion affects its managed object.",
                 "Sketch edits have their own StartModification/EndModification scope inside the document transaction. Geometry is in SI; sketch coordinates are relative to the sketch frame/plane.",
@@ -34,6 +36,6 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
                 "read_element_properties reads typed properties by full name through IElements. The published IElements contract has no generic property setter. Update metadata/appearance through update_elements; parameter values through typed parameter tools.",
                 "Document entity folders use create_entity_folders/move_entities. PDM folders use the PDM tools. Rename/delete parameter entities with update_elements/delete_elements; deletion can affect dependent geometry."),
             ["guidePages"] = "Installed Design Automation Guide: printed pages 9-10, 12-15, 18-19, 22-23, 26-27, 34-38. The installed guide is EN v7.11; bindings are verified against the 7.20 contracts/SDK." }, "System",
-            api: ApiRefs.Kernel("IDocuments.GetDocument", "IDocuments.GetMinorRevisionDocument", "IDocuments.EnsureIsDirty", "IElements.GetTypeGuid", "IElements.HasUniqueName", "IElements.HasSystemName", "IElements.IsRenamable", "IElements.GetFriendlyName", "IPdm.SearchDocumentByUniversalId", "IElements", "IEntities", "IParameters", "IParameters.CreateSmartRealParameter", "IParameters.SetSmartRealParameterCreation", "IParameters.GetParameters", "IElements.GetParent", "IElements.GetOwner", "ParameterType")));
+            api: ApiRefs.Kernel("IDocuments.GetDocument", "IDocuments.GetMinorRevisionDocument", "IDocuments.EnsureIsDirty", "IElements.GetTypeGuid", "IElements.HasUniqueName", "IElements.HasSystemName", "IElements.IsRenamable", "IElements.GetFriendlyName", "IPdm.SearchDocumentByUniversalId", "IElements", "IEntities", "IParameters", "IParameters.CreateSmartRealParameter", "IParameters.SetSmartRealParameterCreation", "IParameters.GetParameters", "IElements.GetParent", "IElements.GetOwner", "ParameterType"), offline: true));
     }
 }

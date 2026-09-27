@@ -27,7 +27,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
                 api: ApiRefs.Kernel("IPdm.GetProjects", "IPdm.GetName", "IApplication.ActiveCommandName", "IApplication.ActiveCommandFullName", "IPdm.CreateDocument"),
                 validate: p => DocumentCreationCatalog.Extension((string)p["extension"] ?? DocumentCreationCatalog.PartExtension)));
             register(new ToolDefinition("topsolid_create_part_document",
-                "Create one empty native .TopPrt part in an exact working project/folder after confirmation. Supply only ownerId and name. Uses IPdm.CreateDocument(owner,.TopPrt,false): no template lookup, no default template, no loaded/open part prerequisite. Returns real PDM and document IDs; does not open, model or save. Use create_document with templateId only when the user requests a specific template.",
+                "Legacy compatibility route for older clients. Studio uses topsolid_create_document with extension=.TopPrt. Create one empty native .TopPrt part in an exact working project/folder after confirmation. Supply only ownerId and name. Returns real PDM and document IDs; does not open, model or save.",
                 new JObject { ["ownerId"] = Schema.Text("Exact working project/folder PDM ID from a live PDM tool."), ["name"] = Schema.Text("Requested part file name.", 128) },
                 p => a.CreatePdmObject("document", DocumentCreationCatalog.PartArguments(p)), "Pdm", new[] { "ownerId", "name" }, false,
                 ApiRefs.Kernel("IPdm.CreateDocument", "IPdm.SetName", "IPdm.GetName", "IPdm.Exists", "IPdm.GetType", "IDocuments.GetDocument", "IApplication.ActiveCommandName", "IApplication.ActiveCommandFullName"),
@@ -62,7 +62,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             return new JObject { ["complete"] = complete, ["projectMatches"] = matches, ["creation"] = creation,
                 ["documentTypes"] = new JArray(creation.DeepClone()), ["canChooseUniqueProject"] = complete && matches.Count == 1,
                 ["nextStep"] = !complete ? "Incomplete lookup; do not create." : matches.Count != 1 ? "Select one exact destination project; do not guess." :
-                    "Use create_part_document(ownerId,name) for .TopPrt, or create_document(ownerId,name,extension) for another native type. No template or loaded document is required. Review readiness, then obtain confirmation. Only browse templates if the user explicitly requested one." };
+                    "Use create_document(ownerId,name,extension) for every native document, including .TopPrt. .TopPrj uses create_project. No template or loaded document is required. Review readiness, then obtain confirmation. Only browse templates if the user explicitly requested one." };
         }
     }
 }

@@ -49,15 +49,16 @@ namespace TopSolid.Automation.Mcp.Server.Tests
             foreach(var row in new[]{shape,face}) row["fingerprint"]=CamColorGeometry.Fingerprint(row);
             var args=new JObject { ["documentId"]="rev",["palette"]=JObject.FromObject(CamColorStandard.Starter()),["targets"]=new JArray(new[]{face,shape}.Select(r=>new JObject {
                 ["target"]=r["target"].DeepClone(),["fingerprint"]=r["fingerprint"].DeepClone(),["originalColor"]=r["color"].DeepClone(),["roleKey"]=r==shape?"roughing":"facing",["group"]="Fixture" })) };
-            foreach(var failReadback in new[]{false,true}) {
+            foreach(var failure in new[]{"none","readback","nativeOperation"}) {
+                var failReadback = failure == "readback";
                 var currentShape=(JObject)shape.DeepClone();var currentFace=(JObject)face.DeepClone();
                 var writes=new global::System.Collections.Generic.List<string>();var rolledBack=false;var committed=false;
                 JObject Run()=>ModificationScope.Run("Fixture",_=>true,(commit,update)=>{
                     committed=commit; if(!commit) { rolledBack=true;currentShape=(JObject)shape.DeepClone();currentFace=(JObject)face.DeepClone(); }
                 },()=>CamColorTools.ApplyVerified(args,t=>(JObject)(t["face"]==null?currentShape:currentFace).DeepClone(),
                     (t,rgb)=>{writes.Add("entity");currentShape["color"]=rgb.DeepClone();},
-                    (targets,rgb)=>{writes.Add("faces");currentFace["color"]=failReadback?new JObject{["r"]=0,["g"]=0,["b"]=0}:rgb.DeepClone();return new JObject{["id"]=99};}));
-                if(failReadback) {
+                    (targets,rgb)=>{writes.Add("faces");if (failure == "nativeOperation") throw new InvalidOperationException("Native coloring operation rejected the faces.");currentFace["color"]=failReadback?new JObject{["r"]=0,["g"]=0,["b"]=0}:rgb.DeepClone();return new JObject{["id"]=99};}));
+                if(failure != "none") {
                     Throws<InvalidOperationException>(()=>Run());
                     Check(rolledBack&&!committed&&JToken.DeepEquals(shape,currentShape)&&JToken.DeepEquals(face,currentFace),"Failed readback did not restore the entire batch");
                 } else {

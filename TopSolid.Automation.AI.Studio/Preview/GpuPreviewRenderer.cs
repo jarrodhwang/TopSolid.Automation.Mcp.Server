@@ -47,8 +47,16 @@ internal sealed class GpuPreviewRenderer : IDisposable
     private H.LineGeometryModel3D? toolpath;
     private H.LineGeometryModel3D? edges;
     internal event Action? Failed;
-    internal GpuPreviewRenderer()
+    internal GpuPreviewRenderer(string quality = "high")
     {
+        var (msaa, fxaa, deferred) = quality.ToLowerInvariant() switch
+        {
+            "lowest" => (D.MSAALevel.Disable, D.FXAALevel.None, false),
+            "low" => (D.MSAALevel.Disable, D.FXAALevel.Low, true),
+            "medium" => (D.MSAALevel.Two, D.FXAALevel.Medium, true),
+            "maximum" => (D.MSAALevel.Eight, D.FXAALevel.High, true),
+            _ => (D.MSAALevel.Four, D.FXAALevel.Low, true)
+        };
         var clear = TopSolidPreviewPalette.ViewportClear(TopSolidTheme.Current.IsDark);
         backgroundTop = clear;
         backgroundBottom = clear;
@@ -56,9 +64,9 @@ internal sealed class GpuPreviewRenderer : IDisposable
             Background = new SolidColorBrush(clear), BackgroundColor = clear,
             IsHitTestVisible = false, ShowViewCube = false, ShowCoordinateSystem = false,
             EnableMouseButtonHitTest = false, EnableAutoOctreeUpdate = false, EnableRenderFrustum = true,
-            EnableDeferredRendering = true, EnableD2DRendering = false, EnableRenderOrder = true,
+            EnableDeferredRendering = deferred, EnableD2DRendering = false, EnableRenderOrder = true,
             OITRenderMode = D.OITRenderType.DepthPeeling,
-            MSAA = D.MSAALevel.Four, FXAALevel = D.FXAALevel.Low };
+            MSAA = msaa, FXAALevel = fxaa };
         backgroundMaterial = new H.DiffuseMaterial
         {
             DiffuseColor = new Color4(1, 1, 1, 1),

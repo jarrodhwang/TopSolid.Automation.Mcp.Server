@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using TopSolid.Automation.AI.Studio.AI;
@@ -12,14 +11,6 @@ namespace TopSolid.Automation.AI.Studio.Chat;
 internal static class CamAutomationPreparation
 {
     internal const string ExecuteMethod = "topsolid_execute_cam_method", Proposal = "studio_propose_cam_processes";
-    internal static bool Matches(string text, StudioContextOptions context)
-    {
-        bool Has(string pattern) => Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        if (Has(@"\b(how|explain|describe|what is|do not|don't|never)\b|설명|방법|하지\s*마|하지\s*말|분석하지|색칠하지|변경하지|실행하지|분석만|미리보기만|읽기.?전용|(?:analysis|analyze|preview)\s+only|read.only|colou?r|색상|색칠|컬러")) return false;
-        return (context.Cam || Has(@"\bcam\b|machining|가공")) && Has(@"analy[sz]|process\s*plan|형상.*분석|공정.*(?:계획|추천)|자동.*가공|가공.*자동");
-    }
-    internal static bool ResumeMatches(string text) => Regex.IsMatch(text, @"\b(?:resume|continue)\s+(?:cam|machining|method)\b|(?:CAM|캠|가공|메서드).*?(?:재개|계속)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
-        && !Regex.IsMatch(text, @"하지\s*마|하지\s*말|\b(?:do not|don't)\b", RegexOptions.IgnoreCase);
     private static readonly McpToolDefinition ProposalTool = new() { Name = Proposal,
         Description = "Propose ordered processes using only supplied method and geometry keys. No native changes or method execution.", Annotations = new JObject { ["readOnlyHint"] = true },
         InputSchema = JObject.Parse("{type:'object',additionalProperties:false,required:['processes','unassigned'],properties:{processes:{type:'array',maxItems:32,items:{type:'object',additionalProperties:false,required:['methodKey','reason','assignments'],properties:{methodKey:{type:'string'},reason:{type:'string',maxLength:600},assignments:{type:'array',maxItems:64,items:{type:'object',additionalProperties:false,required:['targetKey','roleKey','reason'],properties:{targetKey:{type:'string'},roleKey:{type:'string'},reason:{type:'string',maxLength:600}}}}}}},unassigned:{type:'array',maxItems:64,items:{type:'object',additionalProperties:false,required:['targetKey','reason'],properties:{targetKey:{type:'string'},reason:{type:'string',maxLength:600}}}}}}") };

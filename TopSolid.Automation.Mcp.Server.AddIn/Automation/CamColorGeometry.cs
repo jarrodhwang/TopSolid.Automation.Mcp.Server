@@ -122,13 +122,15 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
             if(!TopSolidHost.Elements.Exists(id) || TopSolidHost.Elements.IsInvalid(id)) throw new ArgumentException("Invalid geometry target.");
             var data=face ? Face(item) : Element(id,kind);
             var color=face ? ElementAppearance.Json(TopSolidHost.Shapes.GetFaceColor(item)) : ElementAppearance.Read(TopSolidHost.Elements,id)["color"];
-            // IsModifiable describes direct entity editing: feature-generated shapes
-            // may return false while supporting native coloring operations.
-            var supported=TopSolidHost.Elements.IsColorModifiable(id) && (bool?)data["verified"]!=false;
+            // IsColorModifiable gates IElements.SetColor, not the creation of an
+            // IShapes face-coloring operation. Native operation validation and
+            // exact RGB readback remain mandatory inside the apply transaction.
+            var supported=(face || TopSolidHost.Elements.IsColorModifiable(id)) && (bool?)data["verified"]!=false;
             var name=TopSolidHost.Elements.GetFriendlyName(id);
             var row=new JObject { ["target"]=target.DeepClone(), ["kind"]=face?"face":kind, ["name"]=face?name+" · "+(faces[id].IndexOf(item)+1):name,
                 ["type"]=TopSolidHost.Elements.GetTypeFullName(id), ["color"]=color==null||color.Type==JTokenType.Null?new JObject { ["empty"]=true }:color.DeepClone(),
-                ["colorSupported"]=supported, ["supportReason"]=supported?"":(string)data["unsupportedReason"]??(face ? "The face owner is not natively modifiable in this CAM document. Prepare an editable native workpiece before applying colors." : "TopSolid does not allow this entity's color to be modified."), ["geometry"]=data };
+                ["colorSupported"]=supported, ["colorApplication"]=face?"CreateColoringOperation":"SetColor",
+                ["supportReason"]=supported?"":(string)data["unsupportedReason"]??"TopSolid does not allow this entity's color to be modified.", ["geometry"]=data };
             row["key"]=Key(target);
             var geometryOnly=(JObject)row.DeepClone(); geometryOnly.Remove("color");
             ((JObject)geometryOnly["geometry"]).Remove("facesFingerprint");

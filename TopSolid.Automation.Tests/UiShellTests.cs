@@ -67,7 +67,9 @@ internal static partial class UiShellTests
         if (CamDocumentBrowseOnly)
         {
             var owner = new Window { Width = 1000, Height = 780, Left = -20000, Top = -20000, ShowInTaskbar = false, ShowActivated = false };
-            try { owner.Show(); await CamDocumentBrowseTests.Ui(owner, (target, name) => Render(target, Path.Combine(output, name))); }
+            try { owner.Show(); await CamDocumentBrowseTests.Ui(owner, (target, name) => Render(target, Path.Combine(output, name)));
+                TopSolid.Automation.AI.Studio.Localization.StudioStrings.Apply("ko");
+                await PdmBrowserTests.Ui(owner, (target, name) => Render(target, Path.Combine(output, name))); }
             finally { owner.Close(); }
             Check.Equal(settingsBefore, Fingerprint(settingsPath), "Browse UI tests changed saved settings");
             Console.WriteLine("PASS project/document/operation dialog rendering, back button, scoped context and unchanged settings.");
@@ -199,7 +201,7 @@ internal static partial class UiShellTests
                     "Settings navigation must switch pages");
                 Check.True(ControlChrome.GetIsSelected(Control<Button>(window, "SettingsButton")) &&
                     !ControlChrome.GetIsSelected(Control<Button>(window, "ChatButton")), "Settings navigation highlight is incorrect");
-                foreach (var name in new[] { "ProviderBox", "CloudServiceBox", "EndpointBox", "ApiKeyBox", "SettingsModelBox" })
+                foreach (var name in new[] { "ProviderBox", "CloudServiceBox", "EndpointBox", "ApiKeyBox", "SettingsModelBox", "TestAiButton" })
                     InsideWindow(window, Control<FrameworkElement>(window, name), name);
                 Control<ComboBox>(window, "SettingsModelBox").Text = "fixture-model-from-settings";
                 await Layout(window);
@@ -215,6 +217,20 @@ internal static partial class UiShellTests
                     Render(window, Path.Combine(output, $"settings-{section}-{variant}-760x600.png"));
                     window.Width = 1040; window.Height = 800;
                 }
+                navigation.SelectedValue = "graphics"; await Layout(window);
+                var graphicsApi = Control<ComboBox>(window, "GraphicsApiBox");
+                var graphicsQuality = Control<ComboBox>(window, "GraphicsQualityBox");
+                Check.True(Control<FrameworkElement>(window, "GraphicsSettingsSection").IsVisible, "Display > Graphics did not open its section");
+                Check.Equal(3, graphicsApi.Items.Count, "Graphics API choices are incomplete");
+                Check.Equal(5, graphicsQuality.Items.Count, "Graphics quality choices are incomplete");
+                Check.True(graphicsApi.Items.Cast<ComboBoxItem>().All(item => !string.IsNullOrWhiteSpace(item.Content?.ToString())),
+                    "Graphics API dropdown contains blank labels");
+                Check.True(graphicsQuality.Items.Cast<ComboBoxItem>().All(item => !string.IsNullOrWhiteSpace(item.Content?.ToString())),
+                    "Graphics quality dropdown contains blank labels");
+                Check.True(graphicsApi.SelectedValue is "direct3d11" or "direct3d12" or "vulkan", "Graphics API default is invalid");
+                Check.True(graphicsQuality.SelectedValue is "lowest" or "low" or "medium" or "high" or "maximum", "Graphics quality default is invalid");
+                navigation.SelectedValue = "appearance"; await Layout(window);
+                Check.True(Control<FrameworkElement>(window, "AppearanceSettingsSection").IsVisible, "Display > Theme did not open the screen mode section");
                 navigation.SelectedValue = "languages";
                 Control<ComboBox>(window, "ResponseLanguageBox").SelectedValue = "ja";
                 var selectedModel = Control<ComboBox>(window, "ModelBox").Text;

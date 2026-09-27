@@ -6,15 +6,16 @@ using Newtonsoft.Json.Linq;
 using TopSolid.Automation.AI.Studio.Appearance;
 using TopSolid.Automation.AI.Studio.Chat;
 using TopSolid.Automation.AI.Studio.Localization;
+using TopSolid.Automation.AI.Studio.Mcp;
 
 namespace TopSolid.Automation.AI.Studio;
 
 internal sealed class CamParameterEditorWindow : Window
 {
     internal IReadOnlyList<JObject>? Changes { get; private set; }
-    private readonly List<(CamParameterDraft Draft, Control Editor)> editors = [];
+    private readonly List<(CamParameterDraft Draft, CamParameterInput Editor)> editors = [];
 
-    internal CamParameterEditorWindow(IReadOnlyList<JObject> receipts)
+    internal CamParameterEditorWindow(IReadOnlyList<JObject> receipts, IMcpClient? client = null, CancellationToken token = default)
     {
         Title = StudioStrings.Get("Cam.EditSelected"); Width = 850; Height = 610; MinWidth = 580; MinHeight = 380;
         ShowInTaskbar = false; WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -43,22 +44,11 @@ internal sealed class CamParameterEditorWindow : Window
             rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             Add(new TextBlock { Text = draft.Name, FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4,8,14,8) }, index, 0);
             Add(new TextBlock { Text = draft.Current, FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4,8,14,8) }, index, 1);
-            Control editor;
-            if (draft.Options is { Count: > 0 } options)
-            {
-                var combo = new ComboBox { MinHeight = 34 };
-                foreach (var option in options.OfType<JObject>())
-                {
-                    var item = new ComboBoxItem { Content = (string?)option["label"] ?? (string?)option["name"] ?? option["value"]!.ToString(), Tag = option["value"]!.DeepClone() };
-                    combo.Items.Add(item); if (JToken.DeepEquals(option["value"], draft.Initial)) combo.SelectedItem = item;
-                }
-                editor = combo;
-            }
-            else editor = new TextBox { Text = draft.InitialText, MinHeight = 34, MaxLength = 4000, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(8,4,8,4) };
+            var editor = new CamParameterInput(draft, client == null ? null : d => CamParameterInput.Pick(this, d, client, token));
+            editor.Changed += () => next.IsEnabled = !editors.Any(e => e.Editor.Picking);
             editor.FontSize = 13; editor.Margin = new Thickness(0,4,4,4);
             AutomationProperties.SetName(editor, draft.Name + (draft.Unit.Length > 0 ? " · " + draft.Unit : ""));
             var field = new DockPanel();
-            if (draft.Unit.Length > 0) { var unit = new TextBlock { Text = draft.Unit, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6,0,0,0) }; DockPanel.SetDock(unit, Dock.Right); field.Children.Add(unit); }
             field.Children.Add(editor); Add(field, index, 2); editors.Add((draft, editor));
         }
         root.Children.Add(new ScrollViewer { Content = rows, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -69,7 +59,7 @@ internal sealed class CamParameterEditorWindow : Window
             {
                 try
                 {
-                    var arguments = draft.Arguments((editor as TextBox)?.Text ?? "", ((editor as ComboBox)?.SelectedItem as ComboBoxItem)?.Tag as JToken);
+                    var arguments = editor.Arguments();
                     editor.ClearValue(BorderBrushProperty); if (draft.Changed(arguments)) changes.Add(arguments);
                 }
                 catch (ArgumentException) { editor.SetResourceReference(BorderBrushProperty, "DangerBrush"); invalid ??= editor; }
@@ -77,6 +67,7 @@ internal sealed class CamParameterEditorWindow : Window
             if (invalid != null) { error.Text = StudioStrings.Get("Cam.InvalidValue"); invalid.Focus(); return; }
             Changes = changes; DialogResult = true;
         };
+        Closing += (_, e) => { if (editors.Any(editor => editor.Editor.Picking)) e.Cancel = true; };
         void Add(UIElement element, int row, int column) { Grid.SetRow(element,row); Grid.SetColumn(element,column); rows.Children.Add(element); }
     }
 }

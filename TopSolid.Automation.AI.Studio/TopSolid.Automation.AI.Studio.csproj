@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <ApplicationIcon>Assets\TopSolid\Branding\TopSolidAIStudioAppIcon.ico</ApplicationIcon>
     <PlatformTarget>x64</PlatformTarget>
     <Version>0.5.21</Version>
   </PropertyGroup>
@@ -15,19 +16,30 @@
     <Content Include="..\artifacts\draco-preview\runtime\**\*" Link="DracoPreview\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets\TopSolid\*.png" />
     <Resource Include="Assets\TopSolid\*.ico" />
+    <Resource Include="Assets\TopSolid\Branding\TopSolidAIStudioAppIcon.ico" />
     <Resource Include="Assets\Providers\*.png" />
     <EmbeddedResource Include="Assets\TopSolid\provenance.json" />
     <EmbeddedResource Include="Assets\Reference\cam-operation-names.json" LogicalName="TopSolid.Automation.AI.Studio.CamOperationNames.json" />
     <ProjectReference Include="..\TopSolid.Automation.Mcp.Contracts\TopSolid.Automation.Mcp.Contracts.csproj" />
     <ProjectReference Include="..\TopSolid.Automation.CamPreview.AddIn\TopSolid.Automation.CamPreview.AddIn.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+    <ProjectReference Include="..\TopSolid.Automation.Mcp.Server.AddIn\TopSolid.Automation.Mcp.Server.AddIn.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <Content Include="..\scripts\Install-CamPreviewAddIn.ps1" Link="CamPreviewAddIn\Install-CamPreviewAddIn.ps1" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\TopSolid.Automation.CamPreview.AddIn\README.md" Link="CamPreviewAddIn\README.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-    <ProjectReference Include="..\TopSolid.Automation.Mcp.Server.AddIn\TopSolid.Automation.Mcp.Server.AddIn.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
   </ItemGroup>
   <Target Name="CopyMcpServer" AfterTargets="Build">
+    <MSBuild Projects="..\TopSolid.Automation.CamPreview.AddIn\TopSolid.Automation.CamPreview.AddIn.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained">
+      <Output TaskParameter="TargetOutputs" ItemName="CamPreviewTargetPath" />
+    </MSBuild>
+    <MSBuild Projects="..\TopSolid.Automation.Mcp.Server.AddIn\TopSolid.Automation.Mcp.Server.AddIn.csproj" Targets="GetTargetPath" Properties="Configuration=$(Configuration)" RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained">
+      <Output TaskParameter="TargetOutputs" ItemName="McpServerTargetPath" />
+    </MSBuild>
+    <PropertyGroup>
+      <CamPreviewOutputDirectory>@(CamPreviewTargetPath->'%(RootDir)%(Directory)')</CamPreviewOutputDirectory>
+      <McpServerOutputDirectory>@(McpServerTargetPath->'%(RootDir)%(Directory)')</McpServerOutputDirectory>
+    </PropertyGroup>
     <ItemGroup>
-      <CamPreviewFiles Include="..\TopSolid.Automation.CamPreview.AddIn\bin\$(Configuration)\net48\TopSolid.Automation.CamPreview.AddIn.dll;..\TopSolid.Automation.CamPreview.AddIn\bin\$(Configuration)\net48\Newtonsoft.Json.dll" />
-      <McpServerFiles Include="..\TopSolid.Automation.Mcp.Server.AddIn\bin\$(Configuration)\net48\**\*" Exclude="..\TopSolid.Automation.Mcp.Server.AddIn\bin\$(Configuration)\net48\TopSolid.Pdm.Explorer.Automating.*" />
+      <CamPreviewFiles Include="@(CamPreviewTargetPath);$(CamPreviewOutputDirectory)Newtonsoft.Json.dll" />
+      <McpServerFiles Include="$(McpServerOutputDirectory)**\*" Exclude="$(McpServerOutputDirectory)TopSolid.Pdm.Explorer.Automating.*" />
     </ItemGroup>
     <Copy SourceFiles="@(CamPreviewFiles)" DestinationFolder="$(OutDir)CamPreviewAddIn" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(McpServerFiles)" DestinationFiles="@(McpServerFiles->'$(OutDir)McpServer\%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />

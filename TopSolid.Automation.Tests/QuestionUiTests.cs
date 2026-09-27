@@ -168,6 +168,26 @@ internal static class QuestionUiTests
             Check.True(modal.ShowDialog() == true && modal.Answer != null, "Question modal did not return an answer");
             Check.Equal("fad512f5-5bf7-4500-9b72-f4ea8669ce30", (string?)modal.Answer!.Data["selected"]![0]!["value"]!["pdmObjectId"], "Modal returned wrong project");
 
+            // A staged browse window is modeless. Its pagination callback returns a
+            // fresh question without the flow marker, so Continue must still
+            // complete the flow task instead of assigning DialogResult.
+            var flowPage = UserQuestion.Browse([UserQuestionTests.ProjectQuestion()], 1, true,
+                _ => Task.FromResult(UserQuestion.Browse([UserQuestionTests.ProjectQuestion()], 1, false, null)),
+                title: "Projects", itemKindOverride: "project");
+            flowPage.DialogFlowKey = "pdm-browse";
+            var flowDialog = Window(owner, flowPage);
+            try
+            {
+                flowDialog.Show(); await Layout(flowDialog);
+                var nextPage = await flowPage.LoadMoreAsync!(CancellationToken.None);
+                flowDialog.ReplaceFlowQuestion(nextPage);
+                Find<ListBox>(flowDialog, "ChoiceList").SelectedIndex = 0;
+                var flowAnswerTask = flowDialog.WaitForFlowAnswerAsync(CancellationToken.None);
+                Find<Button>(flowDialog, "ContinueQuestion").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check.True(await flowAnswerTask != null && flowDialog.DialogResult == null, "Modeless staged question tried to set DialogResult after paging");
+            }
+            finally { flowDialog.Close(); }
+
             // Exercise MainWindow's real question callback, including cancellation and loading feedback.
             var method = typeof(MainWindow).GetMethod("AskUser", BindingFlags.Instance | BindingFlags.NonPublic)!;
             using var cancellation = new CancellationTokenSource();

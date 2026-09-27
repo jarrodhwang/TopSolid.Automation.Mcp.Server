@@ -53,6 +53,14 @@ internal static class ConnectionHealthTests
         health.Pending("AiRuntime", "Health.AiPending", start);
         health.Tick(start.AddSeconds(9), TimeSpan.FromSeconds(8));
         Check.Equal("Health.AiSlow", health.Conditions.Single(c => c.Component == "AiRuntime").MessageKey, "Pending inference was not reported");
+        health.Remove("AiRuntime");
+        health.Pending("AiRuntime", "Health.AiPending", start);
+        health.Tick(start.AddSeconds(9), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(30));
+        Check.Equal(ConnectionSeverity.Pending, health.Conditions.Single(c => c.Component == "AiRuntime").Severity,
+            "Configured AI wait should control the pending warning threshold");
+        health.Tick(start.AddSeconds(30), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(30));
+        Check.Equal("Health.AiSlow", health.Conditions.Single(c => c.Component == "AiRuntime").MessageKey,
+            "Configured AI wait should eventually report a slow inference");
         health.Pending("AiRuntime", "Health.AiPending", start.AddSeconds(10));
         health.Tick(start.AddSeconds(11), TimeSpan.FromSeconds(8));
         Check.Equal(ConnectionSeverity.Pending, health.Severity, "A new model round inherited the previous round's slow timer");

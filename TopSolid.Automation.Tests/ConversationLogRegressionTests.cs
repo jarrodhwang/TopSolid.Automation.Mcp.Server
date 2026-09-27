@@ -135,8 +135,10 @@ internal static class ConversationLogRegressionTests
         workflow.Capture(CamWorkflow.ListTool, Scope(), bad);
         Check.True(workflow.NextPage() == null && workflow.Render().Contains("Incomplete"), "Non-advancing page can loop or claim completeness");
         Check.True(!new CamWorkflow("Read all cutting-condition library documents", "en").AllCuttingConditions, "Library request was silently redirected");
-        Check.True(!ToolExposure.NeedsWorkflowHistory("“Let me select a machining operation, then show all its cutting conditions.”"), "Independent CAM request inherited old modeling schemas");
-        Check.True(ToolExposure.NeedsWorkflowHistory("Make that cylinder blue instead") && ToolExposure.NeedsWorkflowHistory("XY평면에 크기와 위치는 알아서 해줘"), "A correction lost its original workflow schemas");
+        var feedbackHistory = new[] { new AiMessage { Role = "user", Content = "Analyze only; do not execute." },
+            ModelFeedback.Create("Repair this attempt."), new AiMessage { Role = "system", Content = "Legacy repair." } };
+        Check.Equal(1, ModelHistory.ForTurn(feedbackHistory).Count(), "Attempt feedback leaked into a later request");
+        Check.Equal(1, ModelHistory.Portable(feedbackHistory).Count, "Provider migration promoted feedback into conversation intent");
         using (var model = new FakeAiProvider()) {
             var session = new ChatSession(model, new FakeMcpClient());
             session.RestoreConversation([new[] { new AiMessage { Role = "assistant", Content = new string('x', 110000) }, new AiMessage { Role = "tool", Content = "latest-write-receipt" } }]);

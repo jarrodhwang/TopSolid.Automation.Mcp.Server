@@ -16,7 +16,11 @@ internal static class ListPresentationTests
         var mcp = new FakeMcpClient { Tools = [new() { Name = CamSelectionRequest.Tool, Annotations = new JObject { ["readOnlyHint"] = true },
             InputSchema = JObject.Parse("{type:'object',properties:{documentId:{type:'string'}}}") }] };
         mcp.OnCall = _ => Task.FromResult(new McpToolResult { StructuredContent = Page(mcp.Calls.Count - 1) });
-        using var model = new FakeAiProvider();
+        using var model = new FakeAiProvider { Reply = (round, _, _) => Task.FromResult(round switch {
+            1 => FakeAiProvider.ToolReply(new AiToolCall { Id = "list", Name = CamSelectionRequest.Tool }),
+            2 => FakeAiProvider.ToolReply(new AiToolCall { Id = "show", Name = StudioListTool.Name, Arguments = JObject.Parse("{toolCallIds:['list']}") }),
+            _ => new AiReply { Content = "The list was displayed." }
+        }) };
         var shown = 0;
         var session = new ChatSession(model, mcp) { ShowListAsync = async (q, token) =>
         {
@@ -28,13 +32,17 @@ internal static class ListPresentationTests
             Check.Equal("op-doc", (string)mcp.Calls[1].Arguments["documentId"]!, "Paging followed a different active document");
         } };
         var result = await session.SendAsync("현재 가공 도큐먼트의 오퍼레이션 리스트 보여줘", CancellationToken.None);
-        Check.True(shown == 1 && model.CompletionCount == 0 && !result.Contains("cutting-a"), "List was restated by a model or not displayed");
+        Check.True(shown == 1 && model.CompletionCount == 3 && !result.Contains("cutting-a"), "Model-selected native list was not displayed");
         Check.True(!result.Contains("cancel", StringComparison.OrdinalIgnoreCase), "Closing browse was recorded as cancellation");
 
         // Filtered requests still let the model resolve the scope, but presentation is deterministic.
         mcp.Calls.Clear(); mcp.OnCall = _ => Task.FromResult(new McpToolResult { StructuredContent = Page(0, more: false) });
-        model.Reply = (round, _, _) => Task.FromResult(round == 1 ? FakeAiProvider.ToolReply(new AiToolCall { Id = "queried", Name = CamSelectionRequest.Tool,
-            Arguments = new JObject { ["documentId"] = "op-doc", ["offset"] = 0 } }) : new AiReply { Content = "text list that should never be displayed" });
+        var previousRounds = model.CompletionCount;
+        model.Reply = (round, _, _) => Task.FromResult((round - previousRounds) switch {
+            1 => FakeAiProvider.ToolReply(new AiToolCall { Id = "queried", Name = CamSelectionRequest.Tool, Arguments = new JObject { ["documentId"] = "op-doc", ["offset"] = 0 } }),
+            2 => FakeAiProvider.ToolReply(new AiToolCall { Id = "show-filtered", Name = StudioListTool.Name, Arguments = JObject.Parse("{toolCallIds:['queried']}") }),
+            _ => new AiReply { Content = "The filtered list was displayed." }
+        });
         session = new ChatSession(model, mcp) { ShowListAsync = (q, _) => { shown++; Check.True(q.IsBrowse, "Fallback did not browse"); return Task.CompletedTask; } };
         result = await session.SendAsync("블레이드 문서의 가공 오퍼레이션 목록", CancellationToken.None);
         Check.True(shown == 2 && !result.Contains("text list"), "Tool-backed list was returned as prose");

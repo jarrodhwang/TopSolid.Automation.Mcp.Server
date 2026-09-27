@@ -1,3 +1,5 @@
+using System.Windows.Media;
+
 namespace TopSolid.Automation.AI.Studio.AI;
 
 /// <summary>Display-only model selector data. ModelId remains the value sent to the provider.</summary>
@@ -8,11 +10,15 @@ public sealed class ChatModelOption
         ModelId = modelId;
         IconResource = iconResource;
         IconUri = new Uri($"/TopSolid.Automation.AI.Studio;component/Assets/Providers/{iconResource}", UriKind.Relative);
+        IconPlateBrush = ModelIconCatalog.IconPlate(iconResource);
+        IconSize = iconResource.Equals("google-gemma-ai-icon.png", StringComparison.OrdinalIgnoreCase) ? 24 : 18;
     }
 
     public string ModelId { get; }
     public string IconResource { get; }
     public Uri IconUri { get; }
+    public Brush IconPlateBrush { get; }
+    public double IconSize { get; }
 
     public override string ToString() => ModelId;
 }
@@ -29,7 +35,8 @@ public static class ModelIconCatalog
             ["xai"] = "grok.png",
             ["meta"] = "meta-icon.png",
             ["mistral"] = "mistral-ai-icon.png",
-            ["deepseek"] = "deepseek-color.png"
+            ["deepseek"] = "deepseek-color.png",
+            ["gemma"] = "google-gemma-ai-icon.png"
         };
 
     private static readonly (string[] Matches, string Resource)[] ModelFamilies =
@@ -80,9 +87,30 @@ public static class ModelIconCatalog
                 if (family.Matches.Any(normalized.Contains)) return family.Resource;
         }
 
+        if (provider.Equals("Ollama", StringComparison.OrdinalIgnoreCase)) return "ollama-icon.png";
         if (ServiceIcons.TryGetValue(cloudService, out var serviceResource)) return serviceResource;
         foreach (var family in ModelFamilies)
             if (family.Matches.Any(normalized.Contains)) return family.Resource;
         return "openai.png";
+    }
+
+    internal static Brush IconPlate(string resource) => resource.ToLowerInvariant() switch
+    {
+        // These supplied originals are white or mostly white. A small dark plate
+        // preserves the artwork and keeps it legible in the light theme.
+        "openai.png" or "grok.png" or "kimi-color.png" or "apple.png" or "ibm.png" => DarkIconPlate,
+        // Ollama's supplied original is black, so it needs the inverse treatment
+        // in the dark theme. The light plate is theme-neutral and leaves pixels intact.
+        "ollama-icon.png" => LightIconPlate,
+        _ => Brushes.Transparent
+    };
+
+    private static readonly Brush DarkIconPlate = Freeze(new SolidColorBrush(Color.FromRgb(48, 61, 78)));
+    private static readonly Brush LightIconPlate = Freeze(new SolidColorBrush(Color.FromRgb(245, 246, 249)));
+
+    private static Brush Freeze(Brush brush)
+    {
+        brush.Freeze();
+        return brush;
     }
 }

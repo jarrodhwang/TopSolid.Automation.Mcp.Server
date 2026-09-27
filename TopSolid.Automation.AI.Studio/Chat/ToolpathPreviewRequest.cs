@@ -26,9 +26,9 @@ internal static class ToolpathPreviewRequest
 
     internal static async Task<IReadOnlyList<AiMessage>?> Run(string text, IMcpClient mcp,
         Func<UserQuestion, CancellationToken, Task<QuestionAnswer?>>? ask,
-        Func<JObject, CancellationToken, Task>? show, Action<ChatTrace> trace, CancellationToken token)
+        Func<JObject, CancellationToken, Task>? show, Action<ChatTrace> trace, CancellationToken token, bool modelSelected = false)
     {
-        if (!Matches(text)) return null;
+        if (!modelSelected && !Matches(text)) return null;
         var turn = new List<AiMessage> { new() { Role = "user", Content = text } };
         IReadOnlyList<AiMessage> Finish(string key, params object[] args)
         { turn.Add(new AiMessage { Role = "assistant", Content = StudioStrings.Get(key, args) }); return turn; }

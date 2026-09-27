@@ -131,3 +131,23 @@ internal sealed class FakeAiProvider : IAiProvider
     public static AiToolCall StatusCall(string id = "status-1") => new()
         { Id = id, Name = FakeMcpClient.StatusName, Arguments = new JObject() };
 }
+
+// Script the model's explicit workflow choice separately from the inner geometry
+// proposal model, so native review fixtures still measure their own AI rounds.
+internal sealed class WorkflowAiProvider(IAiProvider inner, params string?[] workflowNames) : IAiProvider
+{
+    private readonly Queue<string?> workflows = new(workflowNames);
+    public Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken token) => inner.ListModelsAsync(token);
+    public Task<AiReply> CompleteAsync(IReadOnlyList<AiMessage> messages, IReadOnlyList<McpToolDefinition> tools, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (tools.Count == 1 && tools[0].Name is "studio_propose_cam_colors" or "studio_propose_cam_processes")
+            return inner.CompleteAsync(messages, tools, token);
+        var name = workflows.Count > 0 ? workflows.Dequeue() : null;
+        if (name == null) return inner.CompleteAsync(messages, tools, token);
+        Check.True(tools.Any(t => t.Name == name), "Selected Studio workflow was not exposed: " + name);
+        return Task.FromResult(FakeAiProvider.ToolReply(new AiToolCall { Id = "workflow-" + Guid.NewGuid().ToString("N"), Name = name,
+            Arguments = name == "studio_browse_documents" ? JObject.Parse("{view:'operations',documentKind:'cam',source:'selected',presentation:'select'}") : new JObject() }));
+    }
+    public void Dispose() { }
+}

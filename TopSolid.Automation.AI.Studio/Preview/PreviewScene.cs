@@ -13,7 +13,7 @@ internal sealed record PreviewScene(Model3DGroup Surfaces, Model3DGroup Edges, R
 {
     internal const int MaximumTriangles = GraphicPreviewQuality.MaximumTriangles;
     internal const int MaximumEdges = 10_000;
-    internal static int WorkerCount => Math.Clamp(Environment.ProcessorCount - 1, 1, 4);
+    internal static int WorkerCount => Math.Clamp(Environment.ProcessorCount - 1, 1, 8);
     internal GpuMesh[] GpuMeshes { get; private init; } = [];
     internal HelixToolkit.SharpDX.LineGeometry3D? GpuEdges { get; private init; }
     private PreviewEdge[] edgeCandidates = [];
@@ -41,10 +41,12 @@ internal sealed record PreviewScene(Model3DGroup Surfaces, Model3DGroup Edges, R
         return new(empty, empty, bounds, 0, false);
     }
     internal static PreviewScene Combine(params PreviewScene?[] sources)
+        => CombineWithLimit(MaximumTriangles, sources);
+    internal static PreviewScene CombineWithLimit(int maximumTriangles, params PreviewScene?[] sources)
     {
         var scenes = sources.OfType<PreviewScene>().ToArray();
         var count = scenes.Sum(s => s.Triangles);
-        if (count == 0 || count > MaximumTriangles) throw new InvalidDataException("Invalid combined preview size.");
+        if (maximumTriangles <= 0 || count == 0 || count > maximumTriangles) throw new InvalidDataException("Invalid combined preview size.");
         var surfaces = new Model3DGroup(); var bounds = Rect3D.Empty;
         foreach (var scene in scenes) { surfaces.Children.Add(scene.Surfaces); bounds.Union(scene.Bounds); }
         surfaces.Freeze(); var empty = new Model3DGroup(); empty.Freeze();
@@ -56,6 +58,8 @@ internal sealed record PreviewScene(Model3DGroup Surfaces, Model3DGroup Edges, R
         };
     }
     internal static PreviewScene Build(IReadOnlyList<PreviewMesh> meshes, CancellationToken token)
+        => Build(meshes, token, MaximumTriangles);
+    internal static PreviewScene Build(IReadOnlyList<PreviewMesh> meshes, CancellationToken token, int maximumTriangles, Action<double>? progress = null)
     {
         var surfaces = new Model3DGroup(); var edges = new Model3DGroup(); var bounds = Rect3D.Empty;
         var count = 0; var vertices = 0; var omitted = false;
@@ -64,7 +68,7 @@ internal sealed record PreviewScene(Model3DGroup Surfaces, Model3DGroup Edges, R
             token.ThrowIfCancellationRequested();
             count = checked(count + mesh.Indices.Length / 3);
             vertices = checked(vertices + mesh.Positions.Length);
-            if (vertices > MaximumTriangles * 3 || count > MaximumTriangles || mesh.Indices.Length % 3 != 0) throw new InvalidDataException("Preview geometry is too large.");
+            if (vertices > maximumTriangles * 3 || count > maximumTriangles || mesh.Indices.Length % 3 != 0) throw new InvalidDataException("Preview geometry is too large.");
             foreach (var p in mesh.Positions)
             {
                 if (!double.IsFinite(p.X) || !double.IsFinite(p.Y) || !double.IsFinite(p.Z) || Math.Max(Math.Abs(p.X), Math.Max(Math.Abs(p.Y), Math.Abs(p.Z))) > 1e9)
@@ -73,11 +77,13 @@ internal sealed record PreviewScene(Model3DGroup Surfaces, Model3DGroup Edges, R
             }
         }
         if (bounds.IsEmpty || count == 0) throw new InvalidDataException("No displayable solid geometry.");
+        progress?.Invoke(.10);
         // Small frozen batches avoid enormous single WPF meshes and per-frame vertex work.
         var edgeSegments = new List<PreviewEdge>();
         var groups = new Model3DGroup[meshes.Count];
         var edgeBatches = new PreviewEdge[meshes.Count][];
         var gpuMeshes = new GpuMesh[meshes.Count];
+        var completedMeshes = 0;
         Parallel.For(0, meshes.Count, new ParallelOptions { CancellationToken = token, MaxDegreeOfParallelism = WorkerCount }, meshIndex =>
         {
             var source = meshes[meshIndex]; var group = new Model3DGroup();
@@ -109,6 +115,9 @@ internal sealed record PreviewScene(Model3DGroup Surfaces, Model3DGroup Edges, R
             // Adjacency can cost much more RAM than the surfaces; large documents use shaded GPU surfaces.
             edgeBatches[meshIndex] = count <= 250000 ? FeatureEdges(source, token).ToArray() : [];
             gpuMeshes[meshIndex] = GpuMesh.Build(source, token);
+            var completed = Interlocked.Increment(ref completedMeshes);
+            if (completed == meshes.Count || completed % Math.Max(1, meshes.Count / 20) == 0)
+                progress?.Invoke(.10 + .90 * completed / meshes.Count);
         });
         foreach (var group in groups) foreach (var child in group.Children) surfaces.Children.Add(child);
         foreach (var batch in edgeBatches) edgeSegments.AddRange(batch);

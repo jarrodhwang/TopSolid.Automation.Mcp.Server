@@ -11,11 +11,20 @@ namespace TopSolid.Automation.AI.Studio.Chat;
 internal static class CamColorPreparation
 {
     internal const string Inspect = "topsolid_inspect_cam_color_geometry", Apply = "topsolid_apply_cam_color_plan", Propose = "studio_propose_cam_colors";
-    internal static bool Matches(string text, StudioContextOptions context)
+    internal static CamColorStandard RequestPalette(string text, CamColorStandard configured)
     {
-        bool Has(string pattern) => Regex.IsMatch(text,pattern,RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-        if (Has(@"\b(how|explain|describe|what is)\b|설명|방법|\b(do not|don't|never)\s+(apply|colou?r|prepare)\b|적용하지|색칠하지")) return false;
-        return (context.Cam || Has(@"\bcam\b|machining|가공")) && Has(@"colou?r|색상|색칠|컬러") && Has(@"prepar|analy[sz]|classif|group|role|준비|분석|분류|역할");
+        // A user-specified display color is local to this review. It does not
+        // redefine a machining role or modify the saved CAM palette.
+        var colors = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match match in Regex.Matches(text, @"#[0-9a-fA-F]{6}\b")) colors.Add(match.Value.ToUpperInvariant());
+        foreach (var (pattern, hex) in new[] {
+            (@"\bgreen\b|초록색|녹색", "#008000"), (@"\bred\b|빨간색|빨강|붉은색|적색", "#FF0000"),
+            (@"\bblue\b|파란색|파랑|청색", "#0000FF"), (@"\bpurple\b|보라색", "#800080"),
+            (@"\byellow\b|노란색|노랑", "#FFFF00"), (@"\borange\b|주황색", "#FFA500") })
+            if (Regex.IsMatch(text, pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)) colors.Add(hex);
+        if (colors.Count != 1) return configured.Snapshot();
+        return new CamColorStandard { Id = "studio-request-color", Name = StudioStrings.Get("Color.Requested"), Version = 1,
+            Roles = [new CamColorRole { Key = "requested-color", Label = StudioStrings.Get("Color.Requested"), Hex = colors.Single() }] };
     }
     internal static readonly McpToolDefinition ProposalTool = new() { Name = Propose,
         Description = "Propose color roles for verified target keys. This only opens review; it cannot modify TopSolid. Omit uncertain targets.",
@@ -31,9 +40,10 @@ internal static class CamColorPreparation
         IReadOnlyList<AiMessage> Finish(string key, params object[] args) { turn.Add(new AiMessage { Role="assistant",Content=StudioStrings.Get(key,args) }); return turn; }
         if (!client.IsConnected || client is not IConfirmableMcpClient writes || review == null || confirm == null ||
             !client.Tools.Any(t=>t.Name==Inspect && !t.RequiresConfirmation) || !client.Tools.Any(t=>t.Name==Apply && t.RequiresConfirmation)) return Finish("Color.Unavailable");
+        palette = RequestPalette(text, palette);
         var plan = new CamColorPlan { Palette=palette.Snapshot() };
         // An unqualified request uses an explicit document picker. 'This/current/active' uses the actual active document.
-        if (!Regex.IsMatch(text,@"\b(this|current|active)\b|현재|활성|이\s*(?:부품|파트|문서)",RegexOptions.IgnoreCase))
+        if (!Regex.IsMatch(text,@"\b(this|current|active)\b|현재|활성|이\s*(?:부품|파트|문서|형상)",RegexOptions.IgnoreCase))
         {
             var docs = new JArray(); int next=0;
             do {
@@ -47,7 +57,7 @@ internal static class CamColorPreparation
             if(selected==null) return Finish("Color.Cancelled");
             plan.DocumentId=(string?)selected["documentId"]??"";
         }
-        var args=new JObject(); if(plan.DocumentId.Length>0) args["documentId"]=plan.DocumentId;
+        var args=new JObject { ["limit"] = 4 }; if(plan.DocumentId.Length>0) args["documentId"]=plan.DocumentId;
         var first=await Read(Inspect,args);
         plan.DocumentId=(string?)first["documentId"]??""; plan.DocumentName=(string?)first["name"]??"";
         if(plan.DocumentId.Length==0) return Finish("Color.Incomplete");
@@ -124,6 +134,14 @@ internal static class CamColorPreparation
         async Task<JObject> Read(string name,JObject input)
         {
             var result=await Execute(name,input,()=>client.CallToolAsync(name,input,token));
+            // Native face facts can exceed the transport bound. Retry only this
+            // read page at a smaller size; never split or retry a reviewed write.
+            while (name == Inspect && result.IsError && (int?)input["limit"] > 1 &&
+                ToolResultContext.Serialize(result).Contains("Result exceeded", StringComparison.Ordinal)) {
+                input["limit"] = Math.Max(1, (int)input["limit"]! / 2);
+                token.ThrowIfCancellationRequested();
+                result = await Execute(name,input,()=>client.CallToolAsync(name,input,token));
+            }
             if(result.IsError || PdmInventory.Data(result) is not JObject data) throw new InvalidOperationException(StudioStrings.Get("Color.Incomplete"));
             return data;
         }

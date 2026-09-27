@@ -11,6 +11,7 @@ internal static class MutationTransportTests
     public static async Task Run()
     {
         foreach (var broken in new[] { false, true })
+        foreach (var nativePicker in new[] { false, true })
         {
             var receipt = Path.Combine(Path.GetTempPath(), "topsolid-mcp-fixture-" + Guid.NewGuid().ToString("N") + ".txt");
             await using var client = new StdioMcpClient();
@@ -35,7 +36,8 @@ internal static class MutationTransportTests
             try
             {
                 using var cancellation = new CancellationTokenSource();
-                var change = client.CallConfirmedToolAsync("fixture_change", new JObject(), "fixture-token", cancellation.Token);
+                var change = nativePicker ? client.CallToolAsync("topsolid_pick_cam_parameter_value", new JObject(), cancellation.Token)
+                    : client.CallConfirmedToolAsync("fixture_change", new JObject(), "fixture-token", cancellation.Token);
                 await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 Check.True(client.IsMutationInFlight, "Mutation state was not exposed while the fixture was active");
                 cancellation.Cancel();
@@ -44,6 +46,7 @@ internal static class MutationTransportTests
                 {
                     var error = await Check.ThrowsAsync<IOException>(() => change);
                     Check.True(error.Message.Contains("outcome is unknown", StringComparison.Ordinal), "Broken write transport did not report uncertainty");
+                    if (nativePicker) Check.True(error.Message.Contains("No parameter change was requested", StringComparison.Ordinal), "Picker interruption was presented as a CAD mutation");
                 }
                 else
                 {
@@ -68,7 +71,8 @@ internal static class MutationTransportTests
             switch ((string?)request["method"])
             {
                 case "initialize": result = new JObject { ["protocolVersion"] = StdioMcpClient.ProtocolVersion, ["capabilities"] = new JObject { ["tools"] = new JObject() } }; break;
-                case "tools/list": result = new JObject { ["tools"] = new JArray(new JObject { ["name"] = "fixture_change", ["inputSchema"] = new JObject { ["type"] = "object" }, ["annotations"] = new JObject { ["readOnlyHint"] = false } }) }; break;
+                case "tools/list": result = new JObject { ["tools"] = new JArray(new JObject { ["name"] = "fixture_change", ["inputSchema"] = new JObject { ["type"] = "object" }, ["annotations"] = new JObject { ["readOnlyHint"] = false } },
+                    new JObject { ["name"] = "topsolid_pick_cam_parameter_value", ["inputSchema"] = new JObject { ["type"] = "object" }, ["annotations"] = new JObject { ["readOnlyHint"] = true } }) }; break;
                 case "topsolid/licenseStatus": result = JObject.Parse(Environment.GetEnvironmentVariable("TOPSOLID_LICENSE_TEST_RESPONSE") ?? "{}"); break;
                 case "topsolid/graphicPreview":
                     await Console.Error.WriteLineAsync("fixture preview started"); await Task.Delay(250);

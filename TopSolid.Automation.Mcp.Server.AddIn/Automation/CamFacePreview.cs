@@ -20,7 +20,19 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
                 request["faces"] is not JArray faces || faces.Count == 0 || faces.Count > 32) throw new ArgumentException("Request 1..32 verified faces.");
             var scope = new CamColorGeometry(this, request);
             if (scope.NeedsWorkpiece) throw new ArgumentException("Select the exact workpiece.");
-            var before = faces.OfType<JObject>().Select(face => scope.Read(new JObject { ["face"] = face.DeepClone() })).ToArray();
+            // Studio sends the same explicit { item: ElementItemId } shape accepted by
+            // AutomationGateway.Item. Never cast an unchecked token to JObject here.
+            var nativeFaces = faces.Select(face =>
+            {
+                if (face is not JObject wrapper || wrapper.Count != 1 || wrapper["item"] is not JObject item ||
+                    item["element"] is not JObject element || item["label"] is not JObject label ||
+                    element["documentId"]?.Type != JTokenType.String || element["id"]?.Type != JTokenType.Integer ||
+                    label["type"]?.Type != JTokenType.Integer || label["id"]?.Type != JTokenType.Integer ||
+                    label["moniker"] != null && label["moniker"]?.Type != JTokenType.String)
+                    throw new ArgumentException("Each preview face must contain one exact native item identity.");
+                return (JObject)item.DeepClone();
+            }).ToArray();
+            var before = nativeFaces.Select(face => scope.Read(new JObject { ["face"] = face.DeepClone() })).ToArray();
             if (before.Length != faces.Count || before.Select(r => (string)r["key"]).Distinct().Count() != faces.Count) throw new ArgumentException("Duplicate or invalid faces.");
             var pid = TopSolidHost.Application.ProcessId;
             JObject result;
@@ -32,7 +44,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
                 {
                     pipe.Connect(1500);
                     if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var actual) || actual != pid) throw new IOException("Preview host identity mismatch.");
-                    var input = Encoding.UTF8.GetBytes(new JObject { ["version"] = 1, ["documentId"] = request["documentId"], ["faces"] = faces.DeepClone() }.ToString(Formatting.None));
+                    var input = Encoding.UTF8.GetBytes(new JObject { ["version"] = 1, ["documentId"] = request["documentId"], ["faces"] = new JArray(nativeFaces.Select(face => face.DeepClone())) }.ToString(Formatting.None));
                     using (var writer = new BinaryWriter(pipe, Encoding.UTF8, true)) { writer.Write(input.Length); writer.Write(input); writer.Flush(); }
                     using (var reader = new BinaryReader(pipe, Encoding.UTF8, true))
                     {
@@ -53,7 +65,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
                 throw new InvalidDataException("Preview protocol or host version mismatch.");
             for (int i = 0; i < before.Length; i++)
             {
-                if (!JToken.DeepEquals(items[i]["face"], faces[i]) || (string)scope.Read((JObject)before[i]["target"])["fingerprint"] != (string)before[i]["fingerprint"])
+                if (!JToken.DeepEquals(items[i]["face"], nativeFaces[i]) || (string)scope.Read((JObject)before[i]["target"])["fingerprint"] != (string)before[i]["fingerprint"])
                     throw new InvalidOperationException("Face geometry changed during preview.");
                 if ((string)items[i]["status"] == "unavailable") {
                     var reason = (string)items[i]["reason"];
@@ -61,7 +73,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
                 } else VerifyMesh((JObject)items[i], (JArray)before[i]["geometry"]["bounds"]);
                 items[i]["key"] = before[i]["key"]; items[i]["fingerprint"] = before[i]["fingerprint"]; items[i]["color"] = before[i]["color"];
                 items[i]["displayColor"] = (bool?)before[i]["color"]?["empty"] == true
-                    ? ElementAppearance.Json(TopSolidHost.Elements.GetColor(Element(new JObject { ["element"] = faces[i]["element"].DeepClone() }))) : before[i]["color"].DeepClone();
+                    ? ElementAppearance.Json(TopSolidHost.Elements.GetColor(Element(new JObject { ["element"] = nativeFaces[i]["element"].DeepClone() }))) : before[i]["color"].DeepClone();
             }
             var file = Path.Combine(Path.GetTempPath(), "Studio-cam-faces-" + Guid.NewGuid().ToString("N") + ".json");
             File.WriteAllText(file, result.ToString(Formatting.None), new UTF8Encoding(false));

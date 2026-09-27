@@ -36,13 +36,15 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
             catch (Exception ex)
             {
                 Disconnect();
-                return new JObject
+                var result = new JObject
                 {
                     ["connected"] = false,
                     ["automationAssemblyVersion"] = typeof(TopSolidHost).Assembly.GetName().Version.ToString(),
                     ["message"] = "Check the selected TopSolid instance and connection settings.",
                     ["detail"] = Describe(ex)
                 };
+                if (ex is ConnectionTargetException targetError) result["reason"] = targetError.Code;
+                return result;
             }
         }
 

@@ -59,7 +59,7 @@ internal static class LiveDocumentCreationTests
         var guarded = new PreviewOnly(native); using var provider = ProviderFactory.Create(settings);
         var trace = new JArray(); var previews = 0;
         var session = new ChatSession(provider, guarded) { ConfirmChangeAsync = (proposal, _) => {
-            Check.True((string?)proposal["toolName"] is "topsolid_create_part_document" or "topsolid_create_document", "Model proposed an unrelated mutation");
+            Check.Equal("topsolid_create_document", (string?)proposal["toolName"], "Model proposed a non-extension document route");
             Check.Equal("empty", (string?)proposal["target"]?["creationMode"], "Model must propose extension-only empty creation");
             previews++; return Task.FromResult(false); } };
         session.Trace += t => trace.Add(new JObject { ["kind"] = t.Kind, ["text"] = t.Text });

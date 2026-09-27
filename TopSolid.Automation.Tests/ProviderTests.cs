@@ -85,6 +85,51 @@ internal static class ProviderTests
         Check.Equal("a:latest,z:latest", string.Join(',', await local.ListModelsAsync(CancellationToken.None)), "Ollama model discovery");
         Check.Equal("/api/tags", localHandler.Requests[0].Uri.AbsolutePath, "Ollama models path");
         Check.True(localHandler.Requests[0].AuthorizationScheme == null, "Model discovery sent cloud credentials to Ollama");
+
+        var compatibleHandler = new ScriptedHandler().Json("{\"data\":[{\"id\":\"remote-model\"}]}");
+        using var compatible = new OllamaProvider("http://192.0.2.10:11434/v1", "", compatibleHandler);
+        Check.Equal("remote-model", string.Join(',', await compatible.ListModelsAsync(CancellationToken.None)),
+            "Ollama /v1 model discovery");
+        Check.Equal("/v1/models", compatibleHandler.Requests[0].Uri.AbsolutePath,
+            "Ollama /v1 must use the OpenAI-compatible models path");
+    }
+
+    public static async Task InferenceProbe()
+    {
+        var cloudHandler = new ScriptedHandler().Json(OpenAiResponse("OK"));
+        using var cloud = new OpenAiCompatibleProvider(
+            "https://example.test/v1",
+            "test-key",
+            "test-model",
+            cloudHandler);
+
+        var cloudReply = await cloud.CompleteAsync(
+            [new AiMessage { Role = "user", Content = "Reply with exactly OK." }],
+            [],
+            CancellationToken.None);
+
+        Check.Equal("OK", cloudReply.Content, "Cloud inference probe response");
+        Check.Equal(
+            "https://example.test/v1/chat/completions",
+            cloudHandler.Requests[0].Uri.AbsoluteUri,
+            "Cloud inference probe path");
+
+        var ollamaHandler = new ScriptedHandler().Json(OllamaResponse("OK"));
+        using var ollama = new OllamaProvider(
+            "http://192.0.2.10:11434",
+            "test-model",
+            ollamaHandler);
+
+        var ollamaReply = await ollama.CompleteAsync(
+            [new AiMessage { Role = "user", Content = "Reply with exactly OK." }],
+            [],
+            CancellationToken.None);
+
+        Check.Equal("OK", ollamaReply.Content, "Ollama inference probe response");
+        Check.Equal(
+            "http://192.0.2.10:11434/api/chat",
+            ollamaHandler.Requests[0].Uri.AbsoluteUri,
+            "Ollama inference probe path");
     }
 
     public static async Task MalformedArgumentsNeverExecute()
@@ -135,6 +180,36 @@ internal static class ProviderTests
         using (var pending = new OllamaProvider("http://localhost:11434", "test", new ScriptedHandler().PendingUntilCancelled()))
         using (var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(50)))
             await Check.ThrowsAsync<OperationCanceledException>(() => pending.CompleteAsync(Greeting, [], cancellation.Token));
+    }
+
+    public static async Task TransientProviderErrorsRetryAndPreserveDetail()
+    {
+        var retryBody = new JObject
+        {
+            ["error"] = new JObject
+            {
+                ["message"] = "The service is temporarily overloaded.",
+                ["status"] = "UNAVAILABLE",
+                ["details"] = new JArray(new JObject { ["retryDelay"] = "0s" })
+            }
+        }.ToString();
+        var handler = new ScriptedHandler()
+            .Json(retryBody, HttpStatusCode.ServiceUnavailable)
+            .Json(retryBody, HttpStatusCode.TooManyRequests)
+            .Json(OpenAiResponse("Recovered."));
+        using var provider = new OpenAiCompatibleProvider("https://example.test/v1", "test-key", "test-model", handler);
+        var reply = await provider.CompleteAsync(Greeting, [], CancellationToken.None);
+        Check.Equal("Recovered.", reply.Content, "Transient provider errors should recover with bounded retries");
+        Check.Equal(3, handler.Requests.Count, "Transient provider retry count");
+
+        var exhausted = new ScriptedHandler();
+        for (var attempt = 0; attempt < 5; attempt++)
+            exhausted.Json(retryBody, HttpStatusCode.ServiceUnavailable);
+        using var failed = new OpenAiCompatibleProvider("https://example.test/v1", "test-key", "test-model", exhausted);
+        var error = await Check.ThrowsAsync<AiProviderException>(() => failed.CompleteAsync(Greeting, [], CancellationToken.None));
+        Check.True(error.Message.Contains("HTTP 503", StringComparison.Ordinal), "Final transient status should remain visible");
+        Check.True(error.Message.Contains("temporarily overloaded", StringComparison.Ordinal), "Provider diagnostic detail should remain visible");
+        Check.Equal(5, exhausted.Requests.Count, "Transient errors should stop at the retry cap");
     }
 
     private static JObject OpenAiCall(string id, string name, string arguments) => new()

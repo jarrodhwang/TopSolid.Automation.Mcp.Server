@@ -24,7 +24,8 @@ public sealed class WindowTitleBar : Grid
         ColumnDefinitions.Add(new()); ColumnDefinitions.Add(new() { Width = GridLength.Auto });
 
         var title = new DockPanel { Margin = new Thickness(8, 0, 8, 0) };
-        var icon = new Image { Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0) };
+        var icon = new Image { Width = 22, Height = 22, Margin = new Thickness(0, 0, 8, 0), Stretch = Stretch.Uniform, SnapsToDevicePixels = true };
+        RenderOptions.SetBitmapScalingMode(icon, BitmapScalingMode.HighQuality);
         icon.SetBinding(Image.SourceProperty, WindowBinding("Icon"));
         title.Children.Add(icon);
         var label = new TextBlock { FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -93,3 +94,5 @@ public sealed class WindowTitleBar : Grid
 
     private static Binding WindowBinding(string path) => new(path) { RelativeSource = new RelativeSource(RelativeSourceMode.FindAncestor, typeof(Window), 1) };
 }
+
+

@@ -9,7 +9,7 @@ internal static class ModelHistory
 {
     // Changing providers must keep the request and receipts, but opaque thought
     // signatures/tool envelopes cannot be replayed into a different provider/model.
-    public static IReadOnlyList<AiMessage> Portable(IReadOnlyList<AiMessage> turn) => turn.Select(message => new AiMessage {
+    public static IReadOnlyList<AiMessage> Portable(IReadOnlyList<AiMessage> turn) => turn.Where(message => !Transient(message)).Select(message => new AiMessage {
         Role = message.Role == "user" ? "user" : "assistant",
         UserIntent = message.UserIntent,
         Images = message.Role == "user" ? message.Images.ToArray() : [],
@@ -22,6 +22,7 @@ internal static class ModelHistory
     // should not be sent twice (JSON plus prose) to every later model request.
     public static IEnumerable<AiMessage> ForTurn(IReadOnlyList<AiMessage> turn)
     {
+        turn = turn.Where(message => !Transient(message)).ToArray();
         if (turn.Any(m => m.Role == "tool" && m.ToolName is CamWorkflow.ListTool or CamSelectionRequest.Tool))
             return CompactCamInventory(turn);
         var calls = turn.SelectMany(m => m.ToolCalls).ToArray();
@@ -34,6 +35,10 @@ internal static class ModelHistory
             "The previous PDM inventory response and its receipts are in the displayed transcript and diagnostics. " +
             "Large name lists are omitted from model context. For the current request, query the relevant live list/search/context tool again; do not invent or recall names or IDs." }];
     }
+
+    // Repair directives are local to one attempt. Never replay them as assistant
+    // claims or user intent, including after switching provider/model.
+    private static bool Transient(AiMessage message) => message.IsApplicationFeedback || message.Role == "system";
 
     private static IEnumerable<AiMessage> CompactCamInventory(IReadOnlyList<AiMessage> turn)
     {

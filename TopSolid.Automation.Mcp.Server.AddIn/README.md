@@ -16,11 +16,11 @@ The project does not redistribute TopSolid SDK binaries. Build and runtime use t
 
 ## Tool organization
 
-There are **192 registered tools / 22 categories**, including **64 confirmed action tools**. Domain files are under `Tools/Pdm`, `Entities`, `Documents`, `License`, `Sketch2D`, `Sketch3D`, `Design2D`, `Design3D`, `Assembly`, `Tooling`, `Drafting`, `Electrode`, `Cae`, and `Cam/*`. Shared schema, result conversion and registration avoid duplication. Batch tool files sit alongside each domain; native sketch/shape construction lives in `Automation/SketchBatchChanges.cs` and `ShapeBatchChanges.cs`. See [batch scope and evidence](../docs/BATCH_TOOLS.md).
+The [generated tool catalog](../docs/automation/TOOL-CATALOG.md) lists current registrations, Automation API sources and confirmation/offline behavior. Domain files are under `Tools/Pdm`, `Entities`, `Documents`, `License`, `Sketch2D`, `Sketch3D`, `Design2D`, `Design3D`, `Assembly`, `Tooling`, `Drafting`, `Electrode`, `Cae`, and `Cam/*`. Shared schema, result conversion and registration avoid duplication. Batch tool files sit alongside each domain; native sketch/shape construction lives in `Automation/SketchBatchChanges.cs` and `ShapeBatchChanges.cs`. See the [working model](../docs/automation/WORKING-MODEL.md) for current lifecycle rules and [batch scope and evidence](../docs/BATCH_TOOLS.md) for historical validation.
 
-The complete coverage report and generated tool schemas are built from a machine-local SDK/reference cache and are not published here. Every bound operation is a static call compiled against the vendor SDK. No reflection dispatcher or arbitrary API invocation exists.
+The generated tool schemas and vendor help remain in a machine-local SDK/reference cache. The public catalog contains our tool descriptions and links to the publisher's Automation contracts. Every bound operation is a static call compiled against the vendor SDK. No reflection dispatcher or arbitrary API invocation exists.
 
-CAM technology folders preserve the requested organization. Existing operations are inspected and individually calculated through shared public CAM services. Scalar CAM parameter changes require exact names/types and confirmation. The documented `ISimulation`/`IVerify` workflows can start simulation for one operation or verification for one/all operations; these actions require confirmation and do not generate NC, run a machine, or certify collision safety. Strategy creation and NC postprocessing/transmission remain unexposed. Wire and standalone PDM Explorer references are cached; their host adapters are not implemented. PDM tools use `TopSolidHost.Pdm`.
+CAM technology folders preserve the requested organization. Existing operations are inspected, refreshed or executed through shared public CAM services. Scalar CAM parameter changes require exact names/types and confirmation. The documented `ISimulation`/`IVerify` workflows can start simulation for one operation or verification for one/all operations. Selected-operation NC generation and NC file export are separate confirmed tools; neither simulation nor calculation produces NC. Reviewed existing-method execution does not provide arbitrary strategy authoring. Machine execution/transmission remains unexposed. Wire and standalone PDM Explorer references are cached; their host adapters are not implemented. PDM tools use `TopSolidHost.Pdm`.
 
 ## Protocol
 
@@ -68,7 +68,7 @@ All Automation access runs serially on one STA. Inspection requests can be disca
 - The optional API reference cache is intentionally excluded from the public repository. `../scripts/ApiReference/cache_reference.py` and `export_local_reference.py` regenerate it locally when offline reference tools are needed.
 - `../scripts/ApiReference/Export-AssemblyCatalog.ps1` refreshes installed SDK metadata using Windows PowerShell/.NET Framework.
 - `../scripts/ApiReference/generate_read_tools.py` regenerates only its reviewed allowlist of 76 simple inspection bindings. It does not wrap the entire API.
-- `../scripts/ApiReference/write_coverage_report.py` verifies declared reference URLs and rebuilds category documentation from actual MCP discovery.
+- `../scripts/ApiReference/write_coverage_report.py` builds the public catalog offline from actual MCP discovery without overwriting authored category READMEs. `--check` detects stale output. See [reference tooling](../scripts/ApiReference/README.md).
 
 The five supplied PDFs (581 pages) were indexed and relevant workflows reviewed. See [manual mapping](../docs/MANUALS_AND_WORKFLOWS.md) for edition differences, source pages, implemented workflows and API gaps. Manual setup/deletion/check-in instructions were not treated as user commands.
 

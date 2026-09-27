@@ -1,3 +1,4 @@
+using System.Text;
 using System.Xml;
 using System.Xml.Linq;
 using TopSolid.Automation.AI.Studio.Appearance;
@@ -90,6 +91,9 @@ internal static class ThemeTests
             var changed = TopSolidThemeFollower.ReadCurrent(root);
             Assert(!changed.IsDark && changed.Colors?["global_dialog_back"] == "#F6F6FA",
                 "Saved custom color changes must be read even when the selected theme name is unchanged.");
+            WriteSelectionWithMismatchedEncodingDeclaration("TopSolid Dark");
+            Assert(TopSolidThemeFollower.ReadCurrent(root).IsDark,
+                "A UTF-8 TopSolid file with a stale UTF-16 declaration must still be readable.");
             WriteSelection("../outside");
             Assert(TopSolidThemeFollower.ReadCurrent(root).Name == "TopSolid Classic",
                 "Selected custom theme names must not traverse out of the theme directory.");
@@ -100,6 +104,12 @@ internal static class ThemeTests
         {
             new XDocument(new XElement("ConfigData", new XElement("Folder", new XAttribute("name", "Application"),
                 new XElement("Value", new XAttribute("name", "CurrentTheme"), selected)))).Save(configPath);
+        }
+
+        void WriteSelectionWithMismatchedEncodingDeclaration(string selected)
+        {
+            var xml = $"<?xml version=\"1.0\" encoding=\"utf-16\"?>\r\n<ConfigData><Folder name=\"Application\"><Value name=\"CurrentTheme\">{selected}</Value></Folder></ConfigData>";
+            File.WriteAllText(configPath, xml, new UTF8Encoding(encoderShouldEmitUTF8Identifier: true));
         }
     }
 

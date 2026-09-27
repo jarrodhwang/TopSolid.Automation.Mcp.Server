@@ -33,9 +33,22 @@ internal static class CamColorTests
             palette.Roles[1].Hex=palette.Roles[0].Hex;Check.Throws<ArgumentException>(palette.Validate);
 
             var context=new StudioContextOptions {Cam=true};
-            Check.True(CamColorPreparation.Matches("Analyze this part and prepare CAM colors",new()),"Preparation routing");
-            Check.True(!CamColorPreparation.Matches("Explain how CAM color preparation works",context),"Explanation routed to mutation workflow");
-            Check.True(!CamColorPreparation.Matches("Don't prepare CAM colors",context),"Negative request routed to preparation");
+            var requested = CamColorPreparation.RequestPalette("홀과 포켓 면을 초록색으로 칠해", CamColorStandard.Starter());
+            requested.Validate(); Check.Equal("#008000", requested.Roles.Single().Hex, "Requested color mapped to an unrelated machining role");
+            Check.Equal(CamColorStandard.BuiltInId, CamColorPreparation.RequestPalette("이 부품 형상 분석해줘", CamColorStandard.Starter()).Id, "Ordinary analysis lost configured palette");
+            var faceClient = new Client { Geometry = new JArray(CamAutomationTests.Geometry()) };
+            faceClient.Geometry[0]!["target"]!["face"]!["label"]!["moniker"] = "F1.0(1)+185()";
+            faceClient.Geometry[0]!["key"] = faceClient.Geometry[0]!["target"]!.ToString(Newtonsoft.Json.Formatting.None);
+            using (var faceModel = new FakeAiProvider { Reply = (_, _, _) => {
+                var colorProposal = Proposal(); colorProposal["assignments"]![0]!["roleKey"] = "requested-color";
+                return Task.FromResult(new AiReply { ToolCalls = [new() { Id = "face", Name = CamColorPreparation.Propose, Arguments = colorProposal }] });
+            } }) {
+                var faceSession = new ChatSession(new WorkflowAiProvider(faceModel, CamPreparationTools.Colors), faceClient) { ContextOptions = new() { Cad = true },
+                    ReviewCamColorsAsync = (p, _) => { Check.True(JToken.DeepEquals(p.ToArguments()["targets"]![0]!["target"], faceClient.Geometry[0]!["target"]), "CAD native face identity/moniker was rewritten"); return Task.FromResult<CamColorPlan?>(p); },
+                    ConfirmChangeAsync = (_, _) => Task.FromResult(true), ShowGraphicPreviewAsync = (_, _) => throw new Exception("Colored face request became ordinary preview") };
+                await faceSession.SendAsync("이 형상에서 홀이나 포켓같은 부분만 면을 초록색으로칠해", CancellationToken.None);
+                Check.Equal(1, faceClient.Writes, "CAD face color request did not use reviewed application");
+            }
             var plan=Fixture();var aliases=new Dictionary<string,JObject>{{"g1",(JObject)plan.Geometry[0]!}};
             CamColorPreparation.AddProposals(plan,Proposal(),aliases);
             Check.Equal("native-target",plan.Assignments.Single().TargetKey,"AI alias replaced exact target");
@@ -49,19 +62,28 @@ internal static class CamColorTests
                 new Dictionary<string,JObject>{{"g1",(JObject)uncertain.Geometry[0]!}});
             Check.Equal(0,uncertain.Assignments.Count,"Uncertain geometry acquired a role");
             Check.True(((string?)uncertain.Geometry[0]!["proposalReason"])!.Contains("pocket"),"Uncertainty reason was lost");
+            foreach(var request in new[] { "Analyze this part and prepare CAM colors", "이 부품 형상 분석해줘" })
             foreach(var approved in new[]{true,false}) foreach(var reviewed in new[]{true,false})
             {
                 var client=new Client();using var model=new FakeAiProvider {Reply=(_,_,_)=>Task.FromResult(new AiReply {ToolCalls=[new(){Id="proposal",Name=CamColorPreparation.Propose,Arguments=Proposal()}]})};
-                var session=new ChatSession(model,client) {ContextOptions=new(){Cam=true},ReviewCamColorsAsync=(p,_)=>Task.FromResult(reviewed?p:null),
+                var session=new ChatSession(new WorkflowAiProvider(model, CamPreparationTools.Colors),client) {ContextOptions=new(){Cam=true},ReviewCamColorsAsync=(p,_)=>Task.FromResult(reviewed?p:null),
                     ConfirmChangeAsync=(p,_)=> {Check.True(p["confirmationToken"]==null,"Ticket leaked to UI");return Task.FromResult(approved);} };
-                await session.SendAsync("Analyze this part and prepare CAM colors",CancellationToken.None);
+                Check.Equal(0, session.CamMethods.Count, "Fixture unexpectedly requires registered methods");
+                await session.SendAsync(request,CancellationToken.None);
                 Check.Equal(approved&&reviewed?1:0,client.Writes,"Color review/approval bypass");
                 Check.Equal(reviewed?1:0,client.Prepares,"Preparation before review");
                 Check.True(model.SuppliedTools.All(names=>names.SequenceEqual(new[]{CamColorPreparation.Propose})),"AI received native writes during classification");
                 session.Clear();Check.True(session.ContextOptions.Cam,"Clearing chat cleared context");
             }
             var incomplete=new Client {Incomplete=true};using var unused=new FakeAiProvider();
-            await new ChatSession(unused,incomplete) {ReviewCamColorsAsync=(p,_)=>throw new Exception("Incomplete data opened review"),ConfirmChangeAsync=(_,_)=>Task.FromResult(true)}
+            var oversized = new Client { Oversized = true };
+            using (var boundedModel = new FakeAiProvider { Reply = (_, _, _) => Task.FromResult(new AiReply { ToolCalls = [new() { Id = "proposal", Name = CamColorPreparation.Propose, Arguments = Proposal() }] }) }) {
+                await new ChatSession(new WorkflowAiProvider(boundedModel, CamPreparationTools.Colors), oversized) { ContextOptions = new() { Cam = true }, ReviewCamColorsAsync = (p, _) => Task.FromResult<CamColorPlan?>(p), ConfirmChangeAsync = (_, _) => Task.FromResult(true) }
+                    .SendAsync("이 부품에 CAM 색상 준비해줘", CancellationToken.None);
+                Check.Equal(3, oversized.Reads, "Oversized inspection did not reduce 4 to 2 to 1");
+                Check.Equal(1, oversized.Writes, "Read pagination retry duplicated or prevented write");
+            }
+            await new ChatSession(new WorkflowAiProvider(unused, CamPreparationTools.Colors),incomplete) {ReviewCamColorsAsync=(p,_)=>throw new Exception("Incomplete data opened review"),ConfirmChangeAsync=(_,_)=>Task.FromResult(true)}
                 .SendAsync("Prepare CAM colors for this part",CancellationToken.None);
             Check.Equal(0,unused.CompletionCount,"Incomplete geometry reached AI");
             var proposal=new JObject { ["toolName"]=CamColorPreparation.Apply,["arguments"]=arguments,["target"]=new JObject{["documentId"]="rev"} };
@@ -70,16 +92,16 @@ internal static class CamColorTests
             var catalog=Enumerable.Range(0,40).Select(i=>new McpToolDefinition {Name="other_"+i}).Concat(new[]{
                 new McpToolDefinition{Name="topsolid_list_cam_operation_summaries"},new McpToolDefinition{Name="topsolid_create_cylinder"},
                 new McpToolDefinition{Name=CamColorPreparation.Apply}}).ToArray();
-            var exposure=new ToolExposure(catalog,"create a cylinder",context:context);
-            Check.Equal("topsolid_create_cylinder",exposure.Active[0].Name,"Context outranked explicit request");
+            var exposure=new ToolExposure(catalog,context:context);
+            Check.True(!exposure.Select(JObject.Parse("{names:['topsolid_create_cylinder']}")).IsError && exposure.Active[0].Name == "topsolid_create_cylinder", "Model-selected CAD tool was blocked by CAM context");
             Check.True(!exposure.Catalog.Contains(CamColorPreparation.Apply),"Review-only write leaked to generic model path");
             var cancelled=new Client();using var cancelModel=new FakeAiProvider {Reply=(_,_,_)=>Task.FromResult(new AiReply {ToolCalls=[new(){Id="proposal",Name=CamColorPreparation.Propose,Arguments=Proposal()}]})};
             using var cancellation=new CancellationTokenSource();
-            var cancelledSession=new ChatSession(cancelModel,cancelled) {ReviewCamColorsAsync=(p,_)=>{cancellation.Cancel();return Task.FromResult<CamColorPlan?>(p);},ConfirmChangeAsync=(_,_)=>Task.FromResult(true)};
+            var cancelledSession=new ChatSession(new WorkflowAiProvider(cancelModel, CamPreparationTools.Colors),cancelled) {ReviewCamColorsAsync=(p,_)=>{cancellation.Cancel();return Task.FromResult<CamColorPlan?>(p);},ConfirmChangeAsync=(_,_)=>Task.FromResult(true)};
             await Check.ThrowsAsync<OperationCanceledException>(()=>cancelledSession.SendAsync("Prepare CAM colors for this part",cancellation.Token));
             Check.Equal(0,cancelled.Prepares,"Cancellation after review still prepared a write");Check.Equal(0,cancelled.Writes,"Cancelled color review wrote native colors");
             var invalid=new Client();using var badModel=new FakeAiProvider {Reply=(_,_,_)=>Task.FromResult(new AiReply {ToolCalls=[new(){Id="bad",Name=CamColorPreparation.Propose,Arguments=bad}]})};
-            await new ChatSession(badModel,invalid) {ReviewCamColorsAsync=(_,_)=>throw new Exception("Invalid proposal reached review"),ConfirmChangeAsync=(_,_)=>Task.FromResult(true)}
+            await new ChatSession(new WorkflowAiProvider(badModel, CamPreparationTools.Colors),invalid) {ReviewCamColorsAsync=(_,_)=>throw new Exception("Invalid proposal reached review"),ConfirmChangeAsync=(_,_)=>Task.FromResult(true)}
                 .SendAsync("Prepare CAM colors for this part",CancellationToken.None);
             Check.Equal(0,invalid.Writes,"Invented geometry was colored");
             await VerifyTurnContextSnapshot();
@@ -114,9 +136,14 @@ internal static class CamColorTests
     {
         public bool IsConnected=>true;
         public IReadOnlyList<McpToolDefinition> Tools=>[new(){Name=CamColorPreparation.Inspect,Annotations=new JObject{["readOnlyHint"]=true}},new(){Name=CamColorPreparation.Apply}];
-        internal int Writes,Prepares;internal bool Incomplete;
-        public Task<McpToolResult> CallToolAsync(string name,JObject arguments,CancellationToken token)=>Task.FromResult(new McpToolResult{StructuredContent=new JObject{
-            ["documentId"]="rev",["name"]="Fixture part",["items"]=Fixture().Geometry,["offset"]=0,["total"]=Incomplete?2:1,["hasMore"]=false}});
+        internal int Writes,Prepares,Reads;internal bool Incomplete, Oversized;
+        internal JArray Geometry = Fixture().Geometry;
+        public Task<McpToolResult> CallToolAsync(string name,JObject arguments,CancellationToken token) {
+            Reads++;
+            if (Oversized && (int?)arguments["limit"] > 1) return Task.FromResult(new McpToolResult { IsError = true, StructuredContent = new JObject { ["message"] = "Result exceeded 60,000 characters. Request a smaller page or narrower query." } });
+            return Task.FromResult(new McpToolResult{StructuredContent=new JObject{
+            ["documentId"]="rev",["name"]="Fixture part",["items"]=Geometry.DeepClone(),["offset"]=0,["total"]=Incomplete?2:1,["hasMore"]=false}});
+        }
         public Task<JObject> PrepareToolAsync(string name,JObject args,CancellationToken token) {Prepares++;return Task.FromResult(new JObject{
             ["toolName"]=name,["arguments"]=args.DeepClone(),["confirmationToken"]="test-ticket",["target"]=new JObject{["documentId"]="rev"}});}
         public Task<McpToolResult> CallConfirmedToolAsync(string name,JObject args,string ticket,CancellationToken token)

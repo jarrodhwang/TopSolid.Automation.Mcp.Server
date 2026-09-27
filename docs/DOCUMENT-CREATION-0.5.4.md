@@ -6,14 +6,16 @@ Ordinary document requests now create an **empty native document by extension**,
 
 | Request | MCP/native route |
 |---|---|
-| Empty part | `topsolid_create_part_document(ownerId,name)` → `IPdm.CreateDocument(ownerId,".TopPrt",false)` |
+| Empty part | `topsolid_create_document(ownerId,name,extension=".TopPrt",useDefaultTemplate=false)` → `IPdm.CreateDocument(ownerId,".TopPrt",false)` |
 | Other native document | `topsolid_create_document(ownerId,name,extension)`; omitted `useDefaultTemplate` means **false** |
 | Requested specific template | `topsolid_create_document(ownerId,name,templateId)` → `IPdm.CreateDocumentWithTemplate`; omit extension and the default-template flag |
 | Explicitly requested configured default template | Supply extension and `useDefaultTemplate=true` |
 | Project (`.TopPrj`) | `topsolid_create_project`, using the project API |
 | External file (`.bin`, `.pdf`, `.png`, `.topfud`, `.txt`, `.xml`) | Requires source-file import; rejected by empty native-document creation |
 
-The local `topsolid_list_document_types` catalog contains all **101 supplied extensions**: 94 native document identifiers, one project identifier and six external formats. It works without a TopSolid connection. `.TopPdf` is a native identifier; `.pdf` is an external format. Explicit installation-specific `.Top...` identifiers are accepted as inputs and validated by the native host. Catalog membership does not establish module licensing or successful creation of every document type.
+The local `topsolid_list_document_types` catalog contains the supplied native document identifiers, the project identifier, and the external formats. It works without a TopSolid connection. `.TopPdf` is a native identifier; `.pdf` is an external format. Explicit installation-specific `.Top...` identifiers are accepted as inputs and validated by the native host. Catalog membership does not establish module licensing or successful creation of every document type.
+
+Studio uses the same extension-based route for commonly used types such as `.TopPrt`, `.TopMac`, `.TopMillTurn`, `.TopNewPrtSet`, `.TopDrf`, `.TopAsm`, `.TopEld`, `.TopMillTurnMethod`, `.TopMet`, `.TopSplit` and `.TopWor`. Its direct vocabulary maps “part setup” to `.TopNewPrtSet`, and “CAM”, “NC”, “machining” or “MillTurn” document requests to `.TopMillTurn`; an explicitly supplied `.Top...` extension always takes precedence. `.TopPrj` remains a project route and uses `topsolid_create_project`. `topsolid_create_part_document` remains registered only as a legacy compatibility route for older external clients.
 
 Preview and creation receipts expose `creationMode` (`empty`, `defaultTemplate`, or `specificTemplate`), extension and template choice. A requested template remains available, but the model is directed to browse templates only when the user requests one. Confirmation remains required. Creation is persistent PDM work outside geometry undo; it does not automatically open, save or check in the document. Partial-creation receipts are retained and writes are not automatically retried.
 
@@ -27,7 +29,9 @@ Preview and creation receipts expose `creationMode` (`empty`, `defaultTemplate`,
 
 ## Fewer calls
 
-`topsolid_get_document_creation_context` now returns the destination matches, selected extension, no-template defaults and readiness together. It does not inspect loaded documents, enumerate their native types, resolve sample revisions, or browse templates. The part action does not repeat any type discovery during preview/execution. Known parts need no catalog query.
+`topsolid_get_document_creation_context` now returns the destination matches, selected extension, no-template defaults and readiness together. It does not inspect loaded documents, enumerate their native types, resolve sample revisions, or browse templates. The extension-based document action does not repeat any type discovery during preview/execution. Known extensions need no catalog query.
+
+`topsolid_get_current_project` also reports active-command readiness for the direct current-project creation path. A native TopSolid command blocks document creation; the server reports it and never cancels it. A newly created document is not automatically open. Modeling previews and execution require the exact target document to be open, and named-document context says to open a closed target before using its returned revision for modeling.
 
 The installed host's `SearchProjectByName` returned no result for the capitalization used in the log. The implementation therefore compares names from `GetProjects(true,false)` in one MCP request, preserving case-insensitive matching and every duplicate. The public API still requires an internal `GetName` per project. The 1,000-project bound reports an incomplete search instead of claiming uniqueness. No persistent name cache introduces stale destination identities.
 

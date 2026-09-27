@@ -50,7 +50,9 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
         {
             var list = values as IList<T> ?? values.ToList();
             int offset = (int?)arguments["offset"] ?? 0, limit = (int?)arguments["limit"] ?? defaultLimit;
-            return new JObject { ["items"] = new JArray(list.Skip(offset).Take(limit).Select(v => project == null ? Json(v) : project(v))), ["total"] = list.Count, ["offset"] = offset, ["limit"] = limit, ["hasMore"] = offset + limit < list.Count };
+            var hasMore = offset + limit < list.Count;
+            return new JObject { ["items"] = new JArray(list.Skip(offset).Take(limit).Select(v => project == null ? Json(v) : project(v))), ["total"] = list.Count, ["offset"] = offset, ["limit"] = limit,
+                ["hasMore"] = hasMore, ["nextOffset"] = hasMore ? new JValue(offset + limit) : JValue.CreateNull() };
         }
     }
 }

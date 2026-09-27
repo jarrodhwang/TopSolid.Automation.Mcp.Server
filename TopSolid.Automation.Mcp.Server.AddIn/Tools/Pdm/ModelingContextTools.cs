@@ -58,7 +58,10 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             var projects = (JArray)result["projectMatches"]; var docs = (JArray)result["documents"];
             var unique = (bool)result["complete"] && projects.Count == 1 && docs.Count == 1 && docs[0]["documentId"]?.Type == JTokenType.String;
             result["canChooseUniqueDocument"] = unique;
-            result["nextStep"] = unique ? "Use this documentId for the requested sketch/model action. If isOpen=true do not open it again. Changes require confirmation."
+            var isOpen = unique && (bool?)docs[0]["isOpen"] == true;
+            result["nextStep"] = unique ? isOpen
+                ? "Use this open documentId for the requested sketch/model action; do not open it again. Changes require confirmation."
+                : "Open this exact document with topsolid_open_document, then use the documentId returned by that action before modeling. Changes require confirmation."
                 : "Do not choose a target. Resolve missing/ambiguous project or document names, or incomplete lookup errors, with the user.";
             return result;
         }

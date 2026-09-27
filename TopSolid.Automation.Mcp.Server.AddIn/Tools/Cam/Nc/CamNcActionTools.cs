@@ -24,7 +24,8 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
                 ApiRefs.Cam("INCPostProcessor.GetNCPostProcessorId", "INCPostProcessor.GenerateNCCodesForSelectionWithOptions", "INCFiles.GetNCFilesDocuments", "INCFiles.GetNCFiles"),
                 ValidateGenerate,
                 p => PreviewGenerate(a, p),
-                "Generate NC code for the selected CAM operations with the chosen post-processor. The generated NC entities are not exported to a user-selected PC path until the user chooses a destination."));
+                "Generate NC code for the selected CAM operations with the chosen post-processor. The generated NC entities are not exported to a user-selected PC path until the user chooses a destination.",
+                minimumTopSolidVersion: 718400240));
 
             var export = DocumentActionTools.Target();
             export["ncFile"] = Schema.Element();
