@@ -1,3 +1,5 @@
+> [0.6.0 · 설치 및 릴리스 정보(영어)](README.md) · [MIT](LICENSE)
+
 # TopSolid Automation AI — 0.5.21
 
 [English](README.md) · **한국어** · [Français](README.fr.md) · [Português](README.pt.md) · [日本語](README.ja.md) · [Deutsch](README.de.md)

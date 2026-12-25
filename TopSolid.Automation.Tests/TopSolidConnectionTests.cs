@@ -67,7 +67,7 @@ internal static class TopSolidConnectionTests
         }
         var target = instances.Where(i => i.Supported && i.Version == "7.19").FirstOrDefault()
             ?? instances.Where(i => i.Supported).OrderByDescending(i => i.Version, StringComparer.Ordinal).FirstOrDefault()
-            ?? throw new Exception("A running TopSolid 7.18 or newer instance is required for the live check.");
+            ?? throw new Exception("A running TopSolid 7.16 or newer instance is required for the live check.");
         var options = new TopSolidConnectionOptions { Selection = "instance", ProcessId = target.ProcessId,
             StartTimeUtcTicks = target.StartTimeUtcTicks, ExpectedVersion = target.Version };
         await client.ConnectAsync(server, options, "", deadline.Token);

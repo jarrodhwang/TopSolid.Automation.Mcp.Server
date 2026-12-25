@@ -108,6 +108,14 @@ public static class TopSolidIcons
         return Cache.GetOrAdd(key, static name =>
         {
             if (name == "view-camera") return CreateCameraIcon();
+#if PUBLIC_RELEASE
+            var glyph = new System.Windows.Media.FormattedText(name.Substring(0,1).ToUpperInvariant(),
+                System.Globalization.CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+                new Typeface("Segoe UI Semibold"), 16, Brushes.SteelBlue, 1);
+            var icon = new DrawingImage(new GeometryDrawing(Brushes.SteelBlue, null, glyph.BuildGeometry(new System.Windows.Point())));
+            icon.Freeze();
+            return icon;
+#else
             try
             {
                 var extension = name.StartsWith("camera-", StringComparison.Ordinal) ? "ico" : "png";
@@ -121,6 +129,7 @@ public static class TopSolidIcons
                 var drawing = new GeometryDrawing(Brushes.DodgerBlue, new Pen(Brushes.SlateGray, 1), new RectangleGeometry(new System.Windows.Rect(2, 2, 18, 18), 2, 2));
                 var fallback = new DrawingImage(drawing); fallback.Freeze(); return fallback;
             }
+#endif
         });
     }
 
@@ -128,6 +137,9 @@ public static class TopSolidIcons
 
     private static ImageSource LoadDesktopApplicationIcon()
     {
+#if PUBLIC_RELEASE
+        return Get("app");
+#else
         var decoder = new IconBitmapDecoder(
             new Uri("pack://application:,,,/TopSolid.Automation.AI.Studio;component/Assets/TopSolid/Branding/TopSolidAIStudioAppIcon.ico", UriKind.Absolute),
             BitmapCreateOptions.PreservePixelFormat,
@@ -137,6 +149,7 @@ public static class TopSolidIcons
         // with WPF high-quality filtering to avoid introducing an early low-res step.
         frame.Freeze();
         return frame;
+#endif
     }
 
     private static ImageSource CreateNavigationIcon(bool forward)

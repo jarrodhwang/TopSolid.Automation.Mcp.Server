@@ -6,12 +6,15 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
-    <ApplicationIcon>Assets\TopSolid\Branding\TopSolidAIStudioAppIcon.ico</ApplicationIcon>
+    <ApplicationIcon Condition="'$(PublicRelease)' != 'true'">Assets\TopSolid\Branding\TopSolidAIStudioAppIcon.ico</ApplicationIcon>
+    <DefineConstants Condition="'$(PublicRelease)' == 'true'">$(DefineConstants);PUBLIC_RELEASE</DefineConstants>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>0.5.21</Version>
+    <Version>0.6.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="HelixToolkit.Wpf.SharpDX" Version="3.1.2" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(PublicRelease)' != 'true'">
     <Content Include="..\artifacts\occt-preview\runtime\**\*" Link="OcctPreview\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Content Include="..\artifacts\draco-preview\runtime\**\*" Link="DracoPreview\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <Resource Include="Assets\TopSolid\*.png" />
@@ -20,6 +23,8 @@
     <Resource Include="Assets\Providers\*.png" />
     <EmbeddedResource Include="Assets\TopSolid\provenance.json" />
     <EmbeddedResource Include="Assets\Reference\cam-operation-names.json" LogicalName="TopSolid.Automation.AI.Studio.CamOperationNames.json" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\TopSolid.Automation.Mcp.Contracts\TopSolid.Automation.Mcp.Contracts.csproj" />
     <ProjectReference Include="..\TopSolid.Automation.CamPreview.AddIn\TopSolid.Automation.CamPreview.AddIn.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
     <ProjectReference Include="..\TopSolid.Automation.Mcp.Server.AddIn\TopSolid.Automation.Mcp.Server.AddIn.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />

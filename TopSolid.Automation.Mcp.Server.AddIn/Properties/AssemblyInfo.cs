@@ -8,9 +8,9 @@ using System.Runtime.InteropServices;
 [assembly: AssemblyTitle("TopSolid.Automation.Mcp.Server.AddIn")]
 [assembly: AssemblyDescription("")]
 [assembly: AssemblyConfiguration("")]
-[assembly: AssemblyCompany("HP Inc.")]
+[assembly: AssemblyCompany("snowfox")]
 [assembly: AssemblyProduct("TopSolid.Automation.Mcp.Server.AddIn")]
-[assembly: AssemblyCopyright("Copyright © HP Inc. 2026")]
+[assembly: AssemblyCopyright("Copyright © snowfox 2026")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
 
@@ -29,5 +29,5 @@ using System.Runtime.InteropServices;
 //      Build Number
 //      Revision
 //
-[assembly: AssemblyVersion("0.5.21.0")]
-[assembly: AssemblyFileVersion("0.5.21.0")]
+[assembly: AssemblyVersion("0.6.0.0")]
+[assembly: AssemblyFileVersion("0.6.0.0")]

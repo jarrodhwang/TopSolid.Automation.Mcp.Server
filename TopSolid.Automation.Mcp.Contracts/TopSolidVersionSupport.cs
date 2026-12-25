@@ -6,6 +6,8 @@ namespace TopSolid.Automation.Mcp.Contracts
     public static class TopSolidVersionSupport
     {
         // TopSolid encodes 7.18.400.283 as 718400283.
+        public const int MinimumConnectionVersion = 716000000;
+        // Keep the 7.18 default for legacy tools unless individually qualified.
         public const int MinimumSupportedVersion = 718000000;
         // The installed 7.18 distribution does not contain the Cae/Electrode Automating assemblies.
         public const int CaeAndElectrodeMinimumVersion = 720000000;

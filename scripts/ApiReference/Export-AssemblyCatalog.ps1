@@ -4,10 +4,16 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $catalog = @()
-$names = @('TopSolid.Kernel.Automating','TopSolid.Cad.Design.Automating','TopSolid.Cad.Drafting.Automating','TopSolid.Cam.NC.Kernel.Automating','TopSolid.Cad.Electrode.Automating','TopSolid.Pdm.Explorer.Automating','TopSolid.Cae.Kernel.Automating')
+$names = Get-ChildItem -LiteralPath $AssemblyDirectory -Filter 'TopSolid.*Automating*.dll' -File |
+    Sort-Object Name | Select-Object -ExpandProperty BaseName
 foreach ($name in $names) {
     $file = Join-Path $AssemblyDirectory ($name + '.dll')
     if (!(Test-Path -LiteralPath $file)) { continue }
+    # Host implementation assemblies are inventory only, never loaded as clients.
+    if ($name -notlike '*.Automating') {
+        $catalog += [ordered]@{name=$name; version=[Diagnostics.FileVersionInfo]::GetVersionInfo($file).FileVersion; sha256=(Get-FileHash -LiteralPath $file).Hash; role='host'; types=@()}
+        continue
+    }
     $assembly = [Reflection.Assembly]::LoadFrom($file)
     $types = @()
     foreach ($type in ($assembly.GetExportedTypes() | Sort-Object FullName)) {
@@ -21,5 +27,5 @@ foreach ($name in $names) {
     }
     $catalog += [ordered]@{name=$name;version=$assembly.GetName().Version.ToString();sha256=(Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash;types=$types}
 }
-$catalog | ConvertTo-Json -Depth 16 | Set-Content -LiteralPath $OutputPath -Encoding UTF8
+ConvertTo-Json -InputObject $catalog -Depth 16 | Set-Content -LiteralPath $OutputPath -Encoding UTF8
 Write-Output ('Exported {0} assemblies, {1} types to {2}' -f $catalog.Count,(@($catalog | ForEach-Object {$_.types})).Count,$OutputPath)

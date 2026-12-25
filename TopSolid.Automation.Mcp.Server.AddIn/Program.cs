@@ -13,13 +13,21 @@ namespace TopSolid.Automation.Mcp.Server.AddIn
         [STAThread]
         private static int Main(string[] args)
         {
+            InstalledSdk.Configure();
+            return Run(args);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static int Run(string[] args)
+        {
             Console.InputEncoding = new UTF8Encoding(false);
             Console.OutputEncoding = new UTF8Encoding(false);
             using (var protocolOutput = new StreamWriter(Console.OpenStandardOutput(), new UTF8Encoding(false)) { AutoFlush = true })
             {
                 // A vendor diagnostic written to Console.Out must not corrupt the MCP wire.
                 Console.SetOut(Console.Error);
-                if (args.Length != 0 && !(args.Length == 2 && args[0] == "--https-gateway"))
+                var extended = args.Length == 1 && args[0] == "--host-worker";
+                if (!extended && args.Length != 0 && !(args.Length == 2 && args[0] == "--https-gateway"))
                 {
                     ServerDiagnosticLog.Write("error", "server.invalidArguments",
                         "Usage: TopSolid.Automation.Mcp.Server.AddIn.exe (MCP over stdin/stdout; no arguments)");
@@ -32,7 +40,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn
                     if (connection.Mode == "https") { HttpsGateway.Relay(connection, Console.In, protocolOutput).GetAwaiter().GetResult(); return 0; }
                     ServerDiagnosticLog.Write("info", "server.starting", "Starting TopSolid Automation MCP server.");
                     using (var automation = new AutomationGateway(connection))
-                        new StdioMcpServer(Console.In, protocolOutput, new ToolRegistry(automation, automation.GetConnectedHostVersion)).Run();
+                        new StdioMcpServer(Console.In, protocolOutput, new ToolRegistry(automation, extended ? (Func<int>)automation.GetLicensedHostVersion : automation.GetConnectedHostVersion, extended)).Run();
                     return 0;
                 }
                 catch (IOException)

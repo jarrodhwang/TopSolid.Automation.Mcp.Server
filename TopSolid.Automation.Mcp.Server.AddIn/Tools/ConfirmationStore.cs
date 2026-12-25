@@ -41,6 +41,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
                 ["effect"] = tool.Effect
             };
         }
+        public void Discard(string token) => proposals.Remove(token);
         public JObject Consume(string token, string name, JObject arguments)
         {
             if (token == null || !proposals.TryGetValue(token, out var proposal))

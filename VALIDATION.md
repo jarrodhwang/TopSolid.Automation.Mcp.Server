@@ -1,4 +1,24 @@
-# Validation — 2026-09-18, current workspace
+# Validation
+
+## 0.6.0 Windows evaluation build
+
+- Release solution build passed with zero warnings or errors. The server harness passed 16,793 checks, Studio passed 61/61, and Test-Protocol passed 2,768 offline checks. The legacy gateway completed its isolated worker transport test. The 201-tool catalog matched its regenerated snapshot and five report tests passed.
+- The private worker registers 713 operations. The initial 18-schema list used 11,828 compact UTF-8 bytes against 466,144 for the normal development registry. On this machine 500 warm searches returned a p95 of 0.12 ms in one run. All 50 tuning examples matched in the top five. This excludes startup, inference and CAD calls.
+- The loopback test used temporary TLS, real worker discovery and an offline inspection. It checked authentication, revocation, Host and Origin rejection, JSON and SSE, version headers and initialized notifications. Fixture tests covered read-only enforcement, strict rejection, explicit partial success, overlap, replay, request conflicts and trusted categories.
+- The isolated CLI harness verified Claude Code health and Codex discovery and search. Codex also read the open document list on TopSolid 7.20.400.167. Both the HTTPS summary and the generated SDK call reported zero open documents. No live write was requested. The 7.16 instance displayed UNLICENSED with its account chooser still open. Its Automation endpoint did not accept a connection. See [remaining release checks](docs/RELEASE-0.6.0.md).
+- The release build verified the hashes of extracted MSI payloads. WiX dark emitted four DARK1059 warnings while reconstructing dialog events. A direct Windows Installer database check found no missing referenced controls. Both features and all five release checksums passed `installer/Test-Release.ps1`. The extracted worker loaded the five installed SDK versions from 7.16 through 7.20 in separate processes and passed offline HTTPS checks with each. It also repeated the live 7.20 empty-list test. Machine installation, upgrade, repair, removal, signing and trust on another PC need separate tests.
+
+### Repeat the live read
+
+Use a ready, licensed instance with the desired version and the Release build from the README. Use one matching instance per version. The first command compares the summary and compiled native inspection. The second invokes Codex through an isolated app-server session without a model request. Neither command opens or saves a document.
+
+```powershell
+$worker = '.\TopSolid.Automation.Mcp.Tray\bin\Release\net10.0-windows\McpServer\TopSolid.Automation.Mcp.Server.AddIn.exe'
+& .\TopSolid.Automation.Mcp.Host.Tests\bin\Release\net10.0\TopSolid.Automation.Mcp.Host.Tests.exe $worker 7.20 --live
+python .\scripts\Test-McpClients.py --live 7.20
+```
+
+## Earlier validation from 2026-09-18
 
 ## Studio/MCP 0.5.19 — native CAM operation and tool cards
 

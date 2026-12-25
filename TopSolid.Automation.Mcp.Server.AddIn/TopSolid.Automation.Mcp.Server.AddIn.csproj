@@ -34,8 +34,11 @@
     <Reference Include="TopSolid.Cad.Electrode.Automating"><HintPath>$(TopSolidAutomationDirectory)\TopSolid.Cad.Electrode.Automating.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="TopSolid.Cam.NC.Kernel.Automating"><HintPath>$(TopSolidAutomationDirectory)\TopSolid.Cam.NC.Kernel.Automating.dll</HintPath><Private>true</Private></Reference>
     <Reference Include="TopSolid.Cae.Kernel.Automating"><HintPath>$(TopSolidAutomationDirectory)\TopSolid.Cae.Kernel.Automating.dll</HintPath><Private>true</Private></Reference>
+    <Reference Include="TopSolid.WorkManager.Automating"><HintPath>$(TopSolidAutomationDirectory)\TopSolid.WorkManager.Automating.dll</HintPath><Private>true</Private></Reference>
     <!-- Optional, machine-local reference data. Public source builds without it;
          a developer with the private cache still gets offline reference tools. -->
+  </ItemGroup>
+  <ItemGroup Condition="'$(PublicRelease)' != 'true'">
     <EmbeddedResource Include="..\docs\api\reference-index.json" LogicalName="TopSolid.ApiReference.json" Condition="Exists('..\docs\api\reference-index.json')" />
     <EmbeddedResource Include="..\docs\api\reference-articles.json.gz" LogicalName="TopSolid.ApiArticles.json.gz" Condition="Exists('..\docs\api\reference-articles.json.gz')" />
     <Content Include="TopSolid.Automation\**\*.json;TopSolid.Automation\**\*.md;TopSolid.Automation\**\*.html" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Condition="Exists('TopSolid.Automation')" />

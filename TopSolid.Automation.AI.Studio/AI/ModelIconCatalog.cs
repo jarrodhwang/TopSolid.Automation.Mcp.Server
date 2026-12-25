@@ -9,14 +9,18 @@ public sealed class ChatModelOption
     {
         ModelId = modelId;
         IconResource = iconResource;
+#if PUBLIC_RELEASE
+        IconUri = null;
+#else
         IconUri = new Uri($"/TopSolid.Automation.AI.Studio;component/Assets/Providers/{iconResource}", UriKind.Relative);
+#endif
         IconPlateBrush = ModelIconCatalog.IconPlate(iconResource);
         IconSize = iconResource.Equals("google-gemma-ai-icon.png", StringComparison.OrdinalIgnoreCase) ? 24 : 18;
     }
 
     public string ModelId { get; }
     public string IconResource { get; }
-    public Uri IconUri { get; }
+    public Uri? IconUri { get; }
     public Brush IconPlateBrush { get; }
     public double IconSize { get; }
 

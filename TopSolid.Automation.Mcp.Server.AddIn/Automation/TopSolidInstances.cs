@@ -43,7 +43,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
                         items.Add(new TopSolidInstanceInfo {
                             ProcessId = process.Id, StartTimeUtcTicks = process.StartTime.ToUniversalTime().Ticks,
                             Version = version.FileMajorPart + "." + version.FileMinorPart,
-                            Supported = version.FileMajorPart > 7 || (version.FileMajorPart == 7 && version.FileMinorPart >= 18),
+                            Supported = version.FileMajorPart > 7 || (version.FileMajorPart == 7 && version.FileMinorPart >= 16),
                             Title = process.MainWindowTitle, PipeKnown = pipeKnown, PipeName = pipeKnown ? ParsePipe(command) : ""
                         });
                     }

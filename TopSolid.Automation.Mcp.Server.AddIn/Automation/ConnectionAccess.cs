@@ -26,10 +26,19 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
                 case "cad": if (!TopSolidDesignHost.IsConnected) TopSolidDesignHost.Connect(); break;
                 case "drafting": if (!TopSolidDraftingHost.IsConnected) TopSolidDraftingHost.Connect(); break;
                 case "cam": if (!TopSolidCamHost.IsConnected) TopSolidCamHost.Connect(); break;
-                case "electrode": if (!TopSolidElectrodeHost.IsConnected) TopSolidElectrodeHost.Connect(); break;
-                case "cae": if (!TopSolidCaeHost.IsConnected) TopSolidCaeHost.Connect(); break;
+                case "electrode": ConnectElectrode(); break;
+                case "cae": ConnectCae(); break;
+                case "work": ConnectWork(); break;
                 default: throw new InvalidOperationException("No connected module adapter for " + module);
             }
+        }
+        // Keep optional module types out of the common connection path on older hosts.
+        private static void ConnectElectrode() { if (!TopSolidElectrodeHost.IsConnected) TopSolidElectrodeHost.Connect(); }
+        private static void ConnectCae() { if (!TopSolidCaeHost.IsConnected) TopSolidCaeHost.Connect(); }
+        private static void ConnectWork()
+        {
+            if (!TopSolid.WorkManager.Automating.TopSolidWorkManagerHost.IsConnected)
+                TopSolid.WorkManager.Automating.TopSolidWorkManagerHost.Connect();
         }
         public DocumentId Document(JObject arguments, string key = "documentId")
         {
@@ -72,6 +81,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
         private void DisconnectModules()
         {
             Action[] actions = {
+                () => { if (TopSolid.WorkManager.Automating.TopSolidWorkManagerHost.IsConnected) TopSolid.WorkManager.Automating.TopSolidWorkManagerHost.Disconnect(); },
                 () => { if (TopSolidCaeHost.IsConnected) TopSolidCaeHost.Disconnect(); },
                 () => { if (TopSolidElectrodeHost.IsConnected) TopSolidElectrodeHost.Disconnect(); },
                 () => { if (TopSolidCamHost.IsConnected) TopSolidCamHost.Disconnect(); },

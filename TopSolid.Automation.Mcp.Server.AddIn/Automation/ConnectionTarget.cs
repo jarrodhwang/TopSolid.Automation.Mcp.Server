@@ -39,7 +39,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
                 if (pinned == null) pinned = SelectTarget(Options, candidates);
                 if (!candidates.Any(i => i.ProcessId == pinned.ProcessId && i.StartTimeUtcTicks == pinned.StartTimeUtcTicks))
                     throw new ConnectionTargetException("exited", "The selected instance has exited. Refresh the instance list and select it again.");
-                if (!pinned.Supported) throw new ConnectionTargetException("unsupported", "These tools require TopSolid 7.18 or newer. Older versions are shown for identification only.");
+                if (!pinned.Supported) throw new ConnectionTargetException("unsupported", "These tools require TopSolid 7.16 or newer. Older versions are shown for identification only.");
                 TopSolidHost.PipeName = pinned.PipeKnown && pinned.PipeName.Length > 0 ? pinned.PipeName : null;
             }
             TopSolidHost.DefineConnection(null, 0, null, 0);

@@ -21,7 +21,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
         private readonly Func<JObject> licenseStatus;
         private readonly Func<int> hostVersion;
         private readonly AutomationGateway automation;
-        public ToolRegistry(AutomationGateway automation, Func<int> hostVersion = null)
+        public ToolRegistry(AutomationGateway automation, Func<int> hostVersion = null, bool extended = false)
         {
             this.automation = automation;
             this.hostVersion = hostVersion;
@@ -90,6 +90,13 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             Sketch3DModelingTools.Register(automation, Register);
             Sketch3DCurveTools.Register(automation, Register);
             Design3DModelingTools.Register(automation, Register);
+            if (extended)
+            {
+                InstalledInspections.Register(automation, Register);
+                Register(Inspection.WorkManagerStatus(automation));
+                Register(Inspection.CompareParameter(automation));
+                Register(Inspection.ReviewDocuments(automation));
+            }
             ReferenceTools.Register(() => tools.Values, Register);
         }
         internal ToolRegistry(IEnumerable<ToolDefinition> definitions, Func<JObject, JObject> preview, Func<string, JObject, CreationNames> resolveCreationNames = null, Func<int> hostVersion = null)
@@ -112,6 +119,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             catch (RpcException) { throw; }
             catch (Exception ex) { throw new RpcException(-32011, "Could not prepare this action: " + AutomationGateway.Describe(ex)); }
         }
+        public void Discard(string token) => confirmations.Discard(token);
         public JObject LicenseStatus()
         {
             if (licenseStatus == null) throw new RpcException(-32601, "License inspection is unavailable.");
@@ -175,7 +183,12 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             // before a TopSolid connection exists; they report availability or
             // read the bundled corpus themselves.
             if (hostVersion == null || tool.Offline || string.Equals(tool.Category, "System", StringComparison.OrdinalIgnoreCase)) return null;
-            var connected = hostVersion();
+            int connected;
+            try { connected = hostVersion(); }
+            catch (InvalidOperationException)
+            {
+                return new JObject { ["unavailable"] = true, ["message"] = "TopSolid is not ready. Check the selected instance, startup and licensing." };
+            }
             if (TopSolidVersionSupport.IsAtLeast(connected, tool.MinimumTopSolidVersion)) return null;
             var patchFloor = tool.MinimumTopSolidVersion % 1000000 != 0;
             var minimum = patchFloor ? TopSolidVersionSupport.DisplayFull(tool.MinimumTopSolidVersion) : TopSolidVersionSupport.Display(tool.MinimumTopSolidVersion);
@@ -200,6 +213,31 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             var versionError = VersionError(tool);
             if (versionError != null) return Content(versionError, true);
             var approvedTarget = tool.ReadOnly ? null : confirmations.Consume(confirmationToken, name, arguments);
+            // Studio and the tray run separate STA workers in the same Windows session.
+            // Never wait with an old approval while another worker is changing the target.
+            using (var gate = tool.ReadOnly ? null : new global::System.Threading.Mutex(false, @"Local\TopSolid.Automation.Mcp.Write"))
+            {
+                bool acquired = false;
+                try
+                {
+                    if (gate != null)
+                    {
+                        try { acquired = gate.WaitOne(0); }
+                        catch (global::System.Threading.AbandonedMutexException)
+                        {
+                            acquired = true;
+                            return Content(new JObject { ["message"] = "A prior worker stopped during a change. Inspect TopSolid before preparing a new request." }, true);
+                        }
+                        if (!acquired) return Content(new JObject { ["message"] = "Another worker is changing TopSolid. Review a new proposal when it finishes." }, true);
+                    }
+                    return Execute(tool, name, arguments, approvedTarget);
+                }
+                finally { if (acquired) gate.ReleaseMutex(); }
+            }
+        }
+
+        private JObject Execute(ToolDefinition tool, string name, JObject arguments, JObject approvedTarget)
+        {
             try
             {
                 var effectiveArguments = arguments;

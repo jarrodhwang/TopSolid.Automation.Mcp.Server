@@ -1,4 +1,74 @@
-# TopSolid Automation AI — 0.5.21
+# TopSolid Automation MCP and AI Studio
+
+**0.6.0 · Windows x64 · [MIT](LICENSE)**
+
+Connect an MCP client to TopSolid on this PC or a private LAN or VPN. The standalone tray manager serves Streamable HTTP over HTTPS. AI Studio can also run independently with its own local stdio worker. Both use the licensed TopSolid installation in your Windows session.
+
+[Install and configure clients](docs/HTTPS-SETUP.md) · [Version matrix and release notes](docs/RELEASE-0.6.0.md) · [Third-party notices](THIRD-PARTY-NOTICES.md)
+
+## Install 0.6.0
+
+[Download the Windows x64 installer](https://github.com/jarrodhwang/TopSolid.Automation.Mcp.Server/releases/download/v0.6.0/TopSolid-Automation-MCP-0.6.0-x64.msi) or [view the v0.6.0 release and checksums](https://github.com/jarrodhwang/TopSolid.Automation.Mcp.Server/releases/tag/v0.6.0). This evaluation build is unsigned. The build commands below produce the same set of files in `artifacts/release/0.6.0/`.
+
+| File | Use |
+| --- | --- |
+| `TopSolid-Automation-MCP-0.6.0-x64.msi` | One installer with selectable **MCP Server and tray manager** and **AI Studio** features. Each includes its worker. |
+| `SHA256SUMS.txt` | Compare the installer hash with `Get-FileHash .\TopSolid-Automation-MCP-0.6.0-x64.msi -Algorithm SHA256` before installation. |
+| `HTTPS-SETUP.md`, `RELEASE-0.6.0.md` | Certificates, client configurations, first queries, upgrade and uninstall instructions, qualification limits |
+| `LICENSE`, `THIRD-PARTY-NOTICES.md` | MIT terms for original code by snowfox and notices for dependencies |
+
+1. Install licensed TopSolid, .NET Framework 4.8 and the x64 .NET 10 Desktop Runtime. For MCP Server also install ASP.NET Core Runtime 10 x64. The installer supplies no vendor SDK or licenses.
+2. Run the MSI, select either component or both, and start TopSolid. Wait for startup to complete.
+3. Open **TopSolid MCP Server Manager** from Start. Choose the running instance and a trusted server certificate with a private key. For local use keep `127.0.0.1` and use a certificate for `localhost`. Private access requires an explicit private IPv4 address, a matching certificate name and a restricted inbound firewall rule. Setup makes no trust or firewall changes.
+4. Under **Client permissions**, issue a separate **ReadOnly** credential per client. Save the one-time token in the client environment as `TOPSOLID_MCP_TOKEN`. Click **Save and start**. The manager stores only the token hash. Closing the window keeps the server in the notification area.
+5. Configure the client and call `topsolid_get_status`. Confirm the reported process and version, then call `topsolid_list_document_summaries`. Use **Stop and exit** in the tray before upgrading, changing features or uninstalling.
+
+### Development clients
+
+All examples use the endpoint `https://localhost:7443/mcp`. Set the environment variable before launching the client. Follow the linked examples for full configurations.
+
+| Client | Configuration | Local verification |
+| --- | --- | --- |
+| [Codex](docs/HTTPS-SETUP.md#codex) | Set `url` and `bearer_token_env_var = "TOPSOLID_MCP_TOKEN"` under `[mcp_servers.topsolid]` in config.toml. | Discovery, search and live 7.20 empty-list query passed |
+| [Claude Code](docs/HTTPS-SETUP.md#claude-code-and-vs-code-with-github-copilot) | Configure an HTTP server in `.mcp.json` with the Authorization header `Bearer ${TOPSOLID_MCP_TOKEN}`. | MCP health check passed |
+| [VS Code with GitHub Copilot](docs/HTTPS-SETUP.md#claude-code-and-vs-code-with-github-copilot) | In `.vscode/mcp.json` use `servers.topsolid`, type `http` and `Bearer ${env:TOPSOLID_MCP_TOKEN}`. | Setup example |
+| [Cursor](docs/HTTPS-SETUP.md#cursor) | Add `mcpServers.topsolid` in `.cursor/mcp.json` with the URL and environment-backed Authorization header. | Setup example |
+| [Other MCP clients](docs/HTTPS-SETUP.md#other-clients-and-diagnostics) | Use Streamable HTTP with a bearer header and trusted HTTPS. | Loopback protocol tests |
+
+### Find and run operations
+
+The HTTPS client starts with up to **18 schemas**. Use the direct workflows for documents, parameters, shapes, sketches, assemblies, PDM, drafting, machining, CAE, electrodes and WorkManager. For a less common task, call the following tools in order.
+
+1. `topsolid_search` with `{"query":"open documents","limit":5}` ranks operations locally using an inverted index, name matching and task aliases. Results respect permissions and the known host version.
+2. `topsolid_describe` with `{"id":"topsolid_sdk_kernel_documents_get_open_documents"}` returns the input schema and required permission.
+3. `topsolid_run` with `{"id":"topsolid_sdk_kernel_documents_get_open_documents","arguments":{"limit":5}}` executes that registered inspection.
+
+**Changes** require a fresh `requestId`. Confirm mode shows the exact proposal in the tray. Trusted mode defaults to Deny for each category and can require confirmation or allow specific effects. Check pending changes with `topsolid_status`. Never replay an uncertain result. The tray policy applies to the HTTPS endpoint. Studio retains its own confirmation flow.
+
+**Batches** support up to 16 inspections or independent parameter changes on distinct document groups. Strict preflight blocks changes if preparation fails. Explicit `partial: true` can skip invalid independent edits. Review the [batch examples and failure rules](docs/HTTPS-SETUP.md#workflows). There is no cross-document transaction.
+
+**Compatibility** targets TopSolid 7.16 and newer for connection and core document reads. Most existing tools require 7.18, WorkManager requires 7.19, CAE and Electrode require 7.20 and native modeling requires 7.20.326. The SDK inventory covers five installed versions and 509 generated read bindings on 7.20. The 7.20 live session returned an empty document list. Nonempty document and write qualification remains open. The endpoint exposes compiled operations only. [See the evidence and limitations](docs/RELEASE-0.6.0.md).
+
+## Build and test
+
+Use PowerShell 7, .NET 10 SDK, the .NET Framework 4.8 targeting pack and a local 7.20 SDK. Package restore needs NuGet access or a populated cache. The default SDK folder is `C:\Program Files\TOPSOLID\TopSolid 7.20\bin`. For a custom location pass `-p:TopSolidAutomationDirectory="D:\SDK\TopSolid7.20"` to MSBuild. The installer resolves SDKs from the standard TopSolid installation tree at runtime.
+
+```powershell
+dotnet restore .\TopSolid.Automation.Mcp.Server.slnx
+dotnet build .\TopSolid.Automation.Mcp.Server.slnx -c Release --no-restore -m:1
+& .\TopSolid.Automation.Mcp.Host.Tests\bin\Release\net10.0\TopSolid.Automation.Mcp.Host.Tests.exe
+& .\TopSolid.Automation.Mcp.Server.Tests\bin\Release\net48\TopSolid.Automation.Mcp.Server.Tests.exe
+& .\TopSolid.Automation.Tests\bin\Release\net10.0-windows\TopSolid.Automation.Tests.exe
+# Optional CLI checks with isolated configuration and a temporary certificate
+python .\scripts\Test-McpClients.py
+# Package with WiX Toolset 3.14, including WixUIExtension
+.\installer\Build-Release.ps1 -WixBin 'C:\Tools\wix314'
+```
+
+The packaging script builds a fresh distribution, extracts the MSI and verifies each embedded file against its staged hash. The package omits vendor artwork, optional reference data and native preview libraries. Studio previews shown in the historical notes can require additional local resources.
+
+<details>
+<summary>Previous Studio releases and screenshots through 0.5.21</summary>
 
 **0.5.21:** CAM tools use native pocket/name/type metadata and preview their referenced tool documents. Native GLB previews preserve surface colors and transparency, including large models; the viewport waits for complete initial geometry and rendered frames before displaying it. Light/dark backgrounds follow the installed TopSolid palette. Native data and regression checks passed; the production English Studio and opened-CAM preview are captured below. [Changes and validation](docs/TOOL-PREVIEW-FIX-20260918.md).
 
@@ -77,24 +147,9 @@ User → WPF Studio → selected AI model
                  MCP client → console server → TopSolid Automation → TopSolid
 ```
 
-## Build and open
+</details>
 
-Requires Windows x64, .NET 10 SDK/Windows Desktop runtime, .NET Framework 4.8 targeting pack/runtime, and a licensed TopSolid 7.18 or newer installation. Initial NuGet restore requires network access or a populated package cache. The shipped 7.18 profile covers the common Automating assemblies; Cae/Electrode tools require 7.20 and native modeling requires 7.20.326.
-
-```powershell
-dotnet build .\TopSolid.Automation.Mcp.Server.slnx -c Release
-& .\TopSolid.Automation.AI.Studio\bin\Release\net10.0-windows\TopSolid.Automation.AI.Studio.exe
-```
-
-The build uses the matched SDK from `C:\Program Files\TOPSOLID\TopSolid 7.20\bin`. To use another SDK folder, supply `-p:TopSolidAutomationDirectory="D:\SDK\TopSolid7.20"`. TopSolid SDK DLLs and the optional offline API-reference cache are machine-local and intentionally excluded from this public repository. Tested client and host version: **7.20.400.107**. Runtime tool floors are advertised in each tool's `_meta.topsolid/minimumVersion` and enforced before execution.
-
-A complete framework-dependent bundle is in **`artifacts/TopSolid-AI-0.5.21`**. Open `TopSolid.Automation.AI.Studio.exe` there; keep the entire folder, including `McpServer`. TopSolid must already be running and ready in the same Windows session with a valid Kernel Base license.
-
-```powershell
-dotnet publish .\TopSolid.Automation.AI.Studio -c Release -o .\artifacts\TopSolid-AI-0.5.21
-```
-
-## Use
+## Use AI Studio
 
 1. Choose **Cloud API** or **Ollama**.
 2. Choose a cloud service: OpenAI, Google Gemini, Anthropic, xAI, Meta Model API, Groq / Meta Llama, Mistral, DeepSeek or OpenRouter. The API URL fills automatically; each service keeps its own protected key and model. **Custom OpenAI-compatible** permits another URL. Ollama uses its server root, such as `http://localhost:11434`. See [cloud presets and Gemini correction](docs/CLOUD_SERVICES.md).
@@ -114,7 +169,7 @@ Examples: “In the active part, create a 20 mm by 10 mm rectangle on XY at the 
 
 | Area | Capabilities |
 |---|---|
-| System/reference | Live connection/version; capability listing; offline search and retrieval of the complete locally bundled official API reference |
+| System/reference | Live connection/version; capability listing; offline search and retrieval when the optional local API reference is present |
 | Documents/PDM | Inspection plus confirmed project/folder/document creation, open, single/batch save, native object/project check-in, update, rebuild and rename; template and extension discovery |
 | Entities/licenses | Named collections, containment/parent operations, shortcut and occurrence targets, element properties, entity folders/moves; rename, delete, appearance and translation; selection/licenses |
 | Parameters | Typed values for Real, Integer, Boolean, Text, DateTime, Color, Tolerance, Enumeration, UserEnumeration, Code and Family; 8 creation types; batched formula/reference creation/editing, scoped lists, relay/constraint/choice inspection |
@@ -139,6 +194,10 @@ TopSolid.Automation.AI.Studio/
   Settings/    persisted settings and Windows key protection
   Diagnostics/ flushed crash/error logging and redacted session export
   MainWindow / ChangeConfirmationWindow
+TopSolid.Automation.Mcp.Host/        HTTPS endpoint, permissions, search and batch dispatch
+TopSolid.Automation.Mcp.Tray/        Windows settings, credentials and approvals
+TopSolid.Automation.Mcp.Host.Tests/  loopback TLS and worker checks
+installer/                           WiX package and artifact verification
 TopSolid.Automation.Mcp.Contracts/   DTOs; no vendor references
 TopSolid.Automation.Mcp.Server.AddIn/
   Automation/  connection, ID/value conversion and native modeling transactions
@@ -163,7 +222,7 @@ scripts/ApiReference/                   reference cache, SDK catalog and coverag
 | Reliability | One STA owns Automation. Modification start/dirty revision/commit/rollback follow the guide. Single-use approvals bind exact arguments for two minutes. The target and its synchronized document group are rechecked before execution. Document-local handles are rebased after EnsureIsDirty creates a new revision. PDM partial failures retain created-object receipts. Interrupted model follow-ups retain CAD receipts. Synchronous all-history and per-application-session Studio diagnostics are flushed on every event, with WPF/global crash handlers and server fatal-error capture. |
 | Performance | 16 model rounds, 24 tool calls per turn; batch pages default to 100 and return a continuation offset when the character budget is reached. Most vendor list APIs still fetch the whole list before output pagination. At most 96 schemas are sent to the model; selecting omitted tools costs a model round. Local models still need sufficient context. |
 | Security | Saved keys use DPAPI CurrentUser and endpoint binding. Cloud redirects are rejected; HTTPS is required except loopback. No arbitrary API, arbitrary file, shell or machine-execution tools. Typed NC generation/export requires human confirmation and the export path is chosen explicitly by the user. Diagnostic exports omit API keys and redact configured credentials before persistence. |
-| Compatibility / portability | WPF/.NET 10 frontend and .NET Framework 4.8 x64 server isolate vendor dependencies. Windows-only; remote MCP HTTP is not implemented. Module availability is checked when used. |
+| Compatibility / portability | WPF/.NET 10 frontend and .NET Framework 4.8 x64 server isolate vendor dependencies. Windows x64. The separate tray manager serves MCP over HTTPS. Module availability is checked when used. |
 | Usability / quality in use | Visible calls/results and exact preview; default cancellation; distinguish model discovery, inference, MCP and TopSolid states. Failure messages identify whether a change's outcome is uncertain. |
 
 Settings are in `%LOCALAPPDATA%\TopSolid.Automation.AI.Studio\settings.json`. Studio writes all-history diagnostics to `%LOCALAPPDATA%\TopSolid.Automation.AI.Studio\Logs\studio-YYYY-MM-DD.log` and each application launch to a separate `studio-current-YYYYMMDD-HHmmss-<processId>-<sessionId>.log`; the separate MCP process writes fatal/protocol errors to the all-history `mcp-server-YYYY-MM-DD.log`. If LocalAppData is unavailable, Studio falls back to `%TEMP%\TopSolid.Automation.AI.Studio\Logs`. WPF crashes, unobserved task failures, handled errors, MCP stderr and server failures are recorded automatically. **Save log** includes the complete current-session log from Studio startup to the export, plus the current in-memory chat/trace snapshot; it includes all-history file paths for manual inspection but does not embed historical daily-log contents. API keys are omitted and redacted. Chat and traces remain bounded in memory. Cloud mode transmits chat and returned TopSolid information to the configured model service. Ollama LAN HTTP is supported; use HTTPS or a trusted network. TopSolid calls cannot be safely hard-cancelled during a modification; a vendor hang remains an operational limitation.

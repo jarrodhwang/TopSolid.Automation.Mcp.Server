@@ -30,7 +30,7 @@ internal static class ModelIconTests
         var options = ModelIconCatalog.CreateOptions(["a", "a", "b"], "Ollama", "");
         Check.Equal(2, options.Count, "Model selector should de-duplicate model IDs");
         Check.Equal("a", options[0].ToString(), "Model option ToString must preserve the API model ID");
-        Check.True(options[0].IconUri.ToString().Contains("Assets/Providers/", StringComparison.Ordinal),
+        Check.True(options[0].IconUri?.ToString().Contains("Assets/Providers/", StringComparison.Ordinal) == true,
             "Model option icon must use the packaged provider asset");
         Check.True(ModelIconCatalog.CreateOptions(["gpt-oss"], "Ollama", "")[0].IconPlateBrush != System.Windows.Media.Brushes.Transparent,
             "White model artwork must have a contrast plate");

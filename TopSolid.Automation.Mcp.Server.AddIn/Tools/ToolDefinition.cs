@@ -25,7 +25,7 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
             Effect = effect ?? "Modify the specified document in one undoable modification. Changes are not saved automatically.";
             Defaults = defaults;
             DefaultLengthUnits = defaultLengthUnits;
-            MinimumTopSolidVersion = minimumTopSolidVersion ?? MinimumVersionForCategory(category);
+            MinimumTopSolidVersion = minimumTopSolidVersion ?? MinimumVersionForTool(name, category);
             Definition = new JObject
             {
                 ["name"] = name, ["description"] = description,
@@ -65,8 +65,18 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Tools
         public string DefaultLengthUnits { get; }
         public int MinimumTopSolidVersion { get; }
 
-        private static int MinimumVersionForCategory(string category)
+        private static int MinimumVersionForTool(string name, string category)
         {
+            switch (name)
+            {
+                case "topsolid_get_status":
+                case "topsolid_get_active_document":
+                case "topsolid_get_document_info":
+                case "topsolid_list_document_summaries":
+                case "topsolid_list_documents":
+                case "topsolid_list_loaded_documents":
+                    return TopSolidVersionSupport.MinimumConnectionVersion;
+            }
             return string.Equals(category, "Cae", StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(category, "Electrode", StringComparison.OrdinalIgnoreCase)
                 ? TopSolidVersionSupport.CaeAndElectrodeMinimumVersion

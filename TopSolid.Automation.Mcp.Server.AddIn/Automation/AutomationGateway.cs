@@ -100,10 +100,18 @@ namespace TopSolid.Automation.Mcp.Server.AddIn.Automation
             }
             if (!TopSolidHost.IsConnected || TopSolidHost.Application == null)
                 throw new InvalidOperationException("No connection to an existing TopSolid Automation host could be established.");
-            if (TopSolidHost.Application.Version < TopSolidVersionSupport.MinimumSupportedVersion)
-                throw new InvalidOperationException("These tools require a ready TopSolid 7.18 or newer host.");
+            if (TopSolidHost.Application.Version < TopSolidVersionSupport.MinimumConnectionVersion)
+                throw new InvalidOperationException("These tools require a ready TopSolid 7.16 or newer host.");
             try { connectionTarget.Verify(TopSolidHost.Application.ProcessId, TopSolidHost.Application.Version); }
             catch { Disconnect(); throw; }
+        }
+
+        internal int GetLicensedHostVersion()
+        {
+            int version = GetConnectedHostVersion();
+            if (!TopSolidHost.Application.IsLicenseValid(TopSolidLicenseStatus.KernelBaseModule))
+                throw new InvalidOperationException("TopSolid Kernel Base license is unavailable.");
+            return version;
         }
 
         internal int GetConnectedHostVersion()

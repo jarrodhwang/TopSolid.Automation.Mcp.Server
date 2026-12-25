@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="TopSolid Automation MCP" Manufacturer="TopSolid Automation MCP contributors"
+           Language="1033" Version="$(var.Version)" UpgradeCode="{2943FC1C-C8C5-4B09-A94E-C51DC2D63271}">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade DowngradeErrorMessage="A newer version is already installed." Schedule="afterInstallInitialize" />
+    <MediaTemplate EmbedCab="yes" />
+    <Condition Message="This package requires 64-bit Windows.">Installed OR VersionNT64</Condition>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLFOLDER" Name="TopSolid Automation MCP">
+          <Directory Id="Docs" Name="docs" />
+          <Directory Id="Worker" Name="McpServer" />
+          <Directory Id="Preview" Name="CamPreviewAddIn" />
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
+    <Feature Id="Server" Title="MCP Server and tray manager" Level="1" AllowAdvertise="no"
+      Description="Local and private network access. Requires TopSolid and the .NET 10 Desktop and ASP.NET Core runtimes.">
+      <ComponentGroupRef Id="SharedFiles" />
+      <ComponentGroupRef Id="ServerFiles" />
+    </Feature>
+    <Feature Id="Studio" Title="AI Studio" Level="1" AllowAdvertise="no"
+      Description="Desktop AI client with a private worker. Requires TopSolid and the .NET 10 Desktop runtime.">
+      <ComponentGroupRef Id="SharedFiles" />
+      <ComponentGroupRef Id="StudioFiles" />
+    </Feature>
+    <CustomAction Id="SelectComponent" Error="Select MCP Server, AI Studio or both." />
+    <InstallExecuteSequence>
+      <Custom Action="SelectComponent" After="CostFinalize">NOT Installed AND NOT (&amp;Server=3 OR &amp;Studio=3)</Custom>
+    </InstallExecuteSequence>
+    <UIRef Id="WixUI_FeatureTree" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.Notice)" />
+  </Product>
+</Wix>
